@@ -1,4 +1,4 @@
-Tầm dự báo,Cấu hình,Std-MAE,MAE Speed (mph),MAE Occ,MAE Flow (xe/5p),MAE Speed Điểm nghẽn,F1 Tắc (phụ),Precision (phụ),Recall (phụ)
+Tầm dự báo,Cấu hình,Std-MAE,MAE Speed (mph),MAE Occ,MAE Flow (xe/5p),MAE Speed Điểm nghẽn,F1 Đơn điểm,Prec Đơn điểm,Rec Đơn điểm
 15 phút,Raw (3),0.1467,1.173,0.00655,16.55,2.05,0.7835,0.8382,0.7356
 15 phút,Base (7),0.1428,1.152,0.00637,15.9,2.035,0.7835,0.836,0.7373
 15 phút,Base + Nhóm 1 (10),0.1428,1.155,0.00636,15.84,2.034,0.7788,0.8467,0.721

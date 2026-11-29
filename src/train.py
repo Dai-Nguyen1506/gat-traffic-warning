@@ -11,7 +11,7 @@ from typing import Dict, Iterator, List, Optional, Sequence, Tuple
 import numpy as np
 import torch
 import torch.nn as nn
-from sklearn.metrics import f1_score, precision_score, recall_score
+from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
 
 from src.bottlenecks import CongestionThresholds
 from src.data import apply_thresholds, inverse_scale_targets
@@ -134,6 +134,7 @@ def evaluate_multistep_forecast(
 
     overall = _metrics_for_slice(y_true, y_pred, y_true_std, y_pred_std, true_cong, pred_cong)
     by_horizon: Dict[int, Dict[str, float]] = {}
+    window_warning: Dict[int, Dict[str, float]] = {}
     for k in horizons_steps:
         idx = k - 1
         by_horizon[k * 5] = _metrics_for_slice(
@@ -144,10 +145,23 @@ def evaluate_multistep_forecast(
             true_cong[:, :, idx : idx + 1],
             pred_cong[:, :, idx : idx + 1],
         )
+        # Symmetric Any-step binary early warning over continuous window h in {1..k} at anchor t:
+        # Alert_i(t; W) = max_{h=1..k} I[v_hat < v_cong AND o_hat >= o_sat] in {0 (Normal), 1 (Warning)}
+        yt_w = true_cong[:, :, :k].any(axis=2).ravel().astype(int)
+        yp_w = pred_cong[:, :, :k].any(axis=2).ravel().astype(int)
+        window_warning[k * 5] = {
+            "win_acc": float(accuracy_score(yt_w, yp_w)),
+            "win_f1": float(f1_score(yt_w, yp_w, zero_division=0)),
+            "win_prec": float(precision_score(yt_w, yp_w, zero_division=0)),
+            "win_rec": float(recall_score(yt_w, yp_w, zero_division=0)),
+            "true_event_rate_pct": float(yt_w.mean() * 100.0),
+            "pred_alert_rate_pct": float(yp_w.mean() * 100.0),
+        }
 
     return {
         "overall": overall,
         "by_horizon": by_horizon,
+        "window_warning": window_warning,
         "y_true_raw": y_true,
         "y_pred_raw": y_pred,
     }
