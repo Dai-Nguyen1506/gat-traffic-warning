@@ -16,7 +16,10 @@ Traffic State terminology ($H_i(t)$) and structured cleanly into:
 from __future__ import annotations
 
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,6 +74,7 @@ PAL = {
 plt.rcParams.update(
     {
         "font.family": "DejaVu Sans",
+        "mathtext.fontset": "dejavusans",
         "font.size": 9.2,
         "axes.titlesize": 9.8,
         "axes.labelsize": 8.9,
@@ -97,18 +101,149 @@ def _save(fig: plt.Figure, fname: str) -> None:
 # ---------------------------------------------------------------------------
 # Fig. 1 (Sec. III.D) — Rich 2-Part ST-GATv2 Architecture & Dynamic Attention Mechanism
 # ---------------------------------------------------------------------------
+_FIG01_TIKZ_TEX = r"""\documentclass[border=4pt,10pt]{standalone}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,calc}
+
+\definecolor{navy}{HTML}{1B365D}
+\definecolor{myblue}{HTML}{2B6CB0}
+\definecolor{coral}{HTML}{D64545}
+\definecolor{amber}{HTML}{D97706}
+\definecolor{teal}{HTML}{1E8E7E}
+\definecolor{slate}{HTML}{334155}
+\definecolor{muted}{HTML}{94A3B8}
+\definecolor{bgnavy}{HTML}{EEF2F7}
+\definecolor{bgblue}{HTML}{EFF6FF}
+\definecolor{bgcoral}{HTML}{FEF2F2}
+\definecolor{bgteal}{HTML}{ECFDF5}
+\definecolor{bgamber}{HTML}{FFFBEB}
+\definecolor{bgnodemid}{HTML}{DBEAFE}
+\definecolor{bgcard}{HTML}{F8FAFC}
+\definecolor{bordergray}{HTML}{CBD5E1}
+
+\begin{document}
+\begin{tikzpicture}[font=\sffamily, >=Stealth]
+
+\node[anchor=south, font=\sffamily\bfseries\normalsize, text=black] at (6.92, 12.18)
+    {(a) End-to-End Two-Tier Early Warning Pipeline on Frozen \texttt{ST-GATv2}};
+
+\node[draw=navy, fill=bgnavy, rounded corners=4pt, line width=1.15pt,
+      text width=3.95cm, minimum height=1.74cm, align=center, inner sep=4pt] (inp) at (2.25, 11.00)
+    {\textcolor{navy}{\small\textbf{Causal Input Tensor}}\\[5pt]
+     \textcolor{slate}{\footnotesize $12$ steps $\times\; N$ stations $\times\; C$\\[2pt]Raw ($3$) $+$ G1--G4 ($\le 14$)}};
+
+\node[draw=myblue, fill=bgblue, rounded corners=4pt, line width=1.15pt,
+      text width=3.90cm, minimum height=1.74cm, align=center, inner sep=4pt] (lstm) at (6.92, 11.00)
+    {\textcolor{myblue}{\small\textbf{Shared Temporal LSTM}}\\[5pt]
+     \textcolor{slate}{\footnotesize 1-layer LSTM ($d = 32$)\\[2pt]$+$ LayerNorm $\rightarrow \mathbf{h}_i^{(0)}$}};
+
+\node[draw=coral, fill=bgcoral, rounded corners=4pt, line width=1.15pt,
+      text width=3.95cm, minimum height=1.74cm, align=center, inner sep=4pt] (gat) at (11.60, 11.00)
+    {\textcolor{coral}{\small\textbf{2-Layer Multi-Head GATv2}}\\[5pt]
+     \textcolor{slate}{\footnotesize $K = 4$ heads, Self / In / Out\\[2pt]Residual $+$ LayerNorm $+$ Drop}};
+
+\draw[-{Stealth[length=5.5pt]}, line width=1.3pt, color=slate, shorten >=2pt, shorten <=2pt] (inp.east) -- (lstm.west);
+\draw[-{Stealth[length=5.5pt]}, line width=1.3pt, color=slate, shorten >=2pt, shorten <=2pt] (lstm.east) -- (gat.west);
+
+\node[draw=navy, fill=bgcard, rounded corners=4pt, line width=1.15pt,
+      text width=5.30cm, minimum height=1.72cm, align=center, inner sep=4pt] (t1) at (2.92, 7.82)
+    {\textcolor{navy}{\small\textbf{Tier 1: Multi-Step Forecast Head}}\\[5pt]
+     \textcolor{slate}{\footnotesize Continuous $h = 1 \dots 12$ ($5$--$60$~min)\\[2pt]{[}Flow $\hat{q}$,\; Occ $\hat{o}$,\; Speed $\hat{v}${]} (\texttt{L1Loss})}};
+
+\node[draw=teal, fill=bgteal, rounded corners=4pt, line width=1.15pt,
+      text width=6.60cm, minimum height=1.72cm, align=center, inner sep=4pt] (t2) at (10.30, 7.82)
+    {\textcolor{teal}{\small\textbf{Tier 2: Immediate Binary Alert ($t$)}}\\[5pt]
+     \textcolor{slate}{\scriptsize Any-step: $\max_{1\le h\le W}\mathbb{I}[\hat{v}_{t+h} < v_{\mathrm{hd}} \land \hat{o}_{t+h} \ge o_{\mathrm{sat}}]$\\[3pt]\footnotesize Output $A_i(t; W) \in \{0{:}\;\text{Normal},\; 1{:}\;\text{Alert}\}$}};
+
+\draw[-{Stealth[length=5.5pt]}, color=coral, line width=1.35pt, rounded corners=3pt, shorten >=2pt, shorten <=2pt]
+    (gat.south) -- ++(0,-0.62) -| ($(t1.north) + (1.45, 0)$);
+\node[font=\footnotesize\bfseries, text=coral, fill=white, inner sep=2pt]
+    at (9.15, 9.48) {Spatial embedding $\mathbf{h}_i^{(2)}$};
+
+\draw[-{Stealth[length=5.5pt]}, color=myblue, line width=1.15pt, dashed, rounded corners=3pt, shorten >=2pt, shorten <=2pt]
+    (lstm.south) -- ++(0,-0.32) -| ($(t1.north) + (-1.20, 0)$);
+\node[font=\footnotesize\itshape, text=myblue, fill=white, inner sep=2pt]
+    at (4.02, 9.80) {Residual skip $\mathbf{h}_i^{(0)}$};
+
+\draw[-{Stealth[length=5.5pt]}, color=teal, line width=1.5pt, shorten >=2pt, shorten <=2pt]
+    (t1.east) -- node[above=3pt, font=\small\bfseries, text=teal] {$\hat{o},\,\hat{v}$} (t2.west);
+
+\node[anchor=south, font=\sffamily\bfseries\normalsize, text=black] at (6.92, 6.26)
+    {(b) Zoom-In: Typed Dynamic GATv2 Attention at Target Station $i$};
+
+\draw[draw=bordergray, fill=bgcard, dashed, rounded corners=5pt, line width=0.95pt]
+    (0.15, 2.15) rectangle (13.70, 6.14);
+\node[anchor=north, font=\small\bfseries, text=slate] at (6.92, 6.04)
+    {Inductive Typed Directed Freeway Subgraph (Shared Weights Across Any City)};
+
+\node[circle, draw=amber, fill=bgamber, line width=1.5pt, minimum size=2.02cm, inner sep=1pt, align=center,
+      font=\footnotesize\bfseries, text=amber!85!black] (nu) at (2.05, 3.68) {$u$\\Upstream};
+\node[circle, draw=navy, fill=bgnodemid, line width=1.6pt, minimum size=2.02cm, inner sep=1pt, align=center,
+      font=\footnotesize\bfseries, text=navy] (ni) at (6.92, 3.68) {$i$\\Target};
+\node[circle, draw=coral, fill=bgcoral, line width=1.5pt, minimum size=2.02cm, inner sep=1pt, align=center,
+      font=\footnotesize\bfseries, text=coral] (nd) at (11.80, 3.68) {$d$\\Downstream};
+
+\draw[-{Stealth[length=6pt]}, color=amber, line width=1.8pt, shorten >=2pt, shorten <=2pt] (nu.east) -- (ni.west);
+\node[draw=amber, fill=white, rounded corners=3pt, line width=0.8pt, align=center,
+      font=\footnotesize\bfseries, text=amber!85!black, inner sep=3pt]
+    at (4.48, 4.32) {\texttt{In} (Upstream)\\[1pt]$r_{\mathrm{In}},\,\alpha_{i,u}$};
+
+\draw[-{Stealth[length=6pt]}, color=coral, line width=2.0pt, shorten >=2pt, shorten <=2pt] (nd.west) -- (ni.east);
+\node[draw=coral, fill=white, rounded corners=3pt, line width=0.85pt, align=center,
+      font=\footnotesize\bfseries, text=coral, inner sep=3pt]
+    at (9.36, 4.32) {\texttt{Out} (Spillback)\\[1pt]$r_{\mathrm{Out}},\,\alpha_{i,d}\!\uparrow$};
+
+\draw[-{Stealth[length=5pt]}, color=navy, line width=1.35pt, shorten >=1.5pt, shorten <=1.5pt]
+    (ni.north west) .. controls (6.32, 5.10) and (7.52, 5.10) .. (ni.north east);
+\node[font=\footnotesize\bfseries, text=navy] at (6.92, 5.36) {\texttt{Self} ($r_{\mathrm{Self}},\,\alpha_{i,i}$)};
+
+\draw[-{Stealth[length=4.5pt]}, dotted, line width=1.1pt, color=muted] (3.45, 2.52) -- (10.40, 2.52);
+\node[font=\footnotesize, text=slate] at (6.92, 2.31)
+    {\textit{Physical traffic flow direction (queue shockwaves propagate backward } $d \rightarrow i$\textit{)}};
+
+\node[draw=navy, fill=white, rounded corners=4pt, line width=1.15pt,
+      text width=13.25cm, align=center, inner sep=6pt, anchor=north] (eqbox) at (6.92, 1.96)
+    {\textcolor{navy}{\small\textbf{Dynamic Edge-Typed GATv2 Scoring \& Aggregation (K = 4 Heads)}}\\[5pt]
+     \textcolor{slate}{\footnotesize
+      \begin{tabular}{@{}l@{}}
+      1.\ \textbf{Score:} \quad $e_{ij}^{(k)} = \mathbf{a}_k^\top \mathrm{LeakyReLU}\!\big(\mathbf{W}_{\ell}^{(k)}\mathbf{h}_i + \mathbf{W}_{r}^{(k)}\mathbf{h}_j + \mathbf{r}_{e_{ij}}^{(k)}\big)$ \\[4pt]
+      2.\ \textbf{Attention:} \quad $\alpha_{ij}^{(k)} = \mathrm{softmax}_j\!\big(e_{ij}^{(k)}\big)$ \quad $\rightarrow$ adapts dynamically to pre-high-density signals \\[4pt]
+      3.\ \textbf{Update:} \quad $\mathbf{h}_i' = \mathrm{LayerNorm}\!\Big(\mathbf{h}_i + \mathrm{Concat}_k\big(\sum_{j \in \{\mathrm{Self},\mathrm{In},\mathrm{Out}\}} \alpha_{ij}^{(k)} \mathbf{W}_r^{(k)} \mathbf{h}_j\big)\Big)$
+      \end{tabular}}};
+
+\end{tikzpicture}
+\end{document}
+"""
+
+
 def make_fig01_stgatv2_architecture() -> None:
+    if shutil.which("pdflatex") and shutil.which("pdftoppm"):
+        FIG_DIR.mkdir(parents=True, exist_ok=True)
+        out_prefix = FIG_DIR / "col_fig01_stgatv2_architecture"
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            tex_file = tmp_path / "fig1_arch.tex"
+            tex_file.write_text(_FIG01_TIKZ_TEX, encoding="utf-8")
+            subprocess.run(["pdflatex", "-interaction=nonstopmode", "fig1_arch.tex"], cwd=tmp_path, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["pdftoppm", "-png", "-r", "300", "-singlefile", "fig1_arch.pdf", str(out_prefix)], cwd=tmp_path, check=True, stdout=subprocess.DEVNULL)
+        print("Saved col_fig01_stgatv2_architecture.png (TikZ)")
+        return
+
     fig, (ax1, ax2) = plt.subplots(
         2, 1, figsize=(5.4, 6.2), gridspec_kw={"height_ratios": [1.08, 1.15]}
     )
 
-    # ==================== Panel (a): End-to-End Two-Tier Pipeline ====================
     ax1.set_xlim(0, 10.2)
     ax1.set_ylim(0, 5.3)
     ax1.axis("off")
     ax1.set_title("(a) End-to-End Two-Tier Early Warning Pipeline on Frozen ST-GATv2", fontweight="bold", pad=4)
 
-    def _box(ax, x, y, w, h, title, sub, ec, fc, title_col=None, fs_t=7.1, fs_s=6.1):
+    def _box(ax, x, y, w, h, title, sub, ec, fc, title_col=None, fs_t=7.1, fs_s=6.0):
         rect = FancyBboxPatch(
             (x, y), w, h, boxstyle="round,pad=0.08,rounding_size=0.14",
             edgecolor=ec, facecolor=fc, linewidth=1.35, zorder=2
@@ -130,44 +265,38 @@ def make_fig01_stgatv2_architecture() -> None:
         )
         ax.add_patch(arr)
 
-    # Row 1 (Input -> LSTM -> 2L GATv2)
-    _box(ax1, 0.15, 3.15, 2.90, 1.75, "Causal Input Tensor", "12 steps × N stations × C\nRaw (3) + G1–G4 (up to 14)", PAL["navy"], "#EEF2F7")
-    _box(ax1, 3.55, 3.15, 2.85, 1.75, "Shared Temporal LSTM", "1-layer LSTM (d = 32)\n+ LayerNorm → h_i^(0)", PAL["blue"], "#EFF6FF")
-    _box(ax1, 6.90, 3.15, 3.15, 1.75, "2-Layer Multi-Head GATv2", "K = 4 heads, Self / In / Out\nResidual + LayerNorm + Drop", PAL["coral"], "#FEF2F2")
+    _box(ax1, 0.15, 3.15, 2.90, 1.75, "Causal Input Tensor", r"12 steps $\times$ $N$ stations $\times$ $C$" + "\n" + r"Raw (3) + G1–G4 ($\leq$ 14)", PAL["navy"], "#EEF2F7")
+    _box(ax1, 3.55, 3.15, 2.85, 1.75, "Shared Temporal LSTM", "1-layer LSTM ($d = 32$)\n+ LayerNorm $\\rightarrow \\mathbf{h}_i^{(0)}$", PAL["blue"], "#EFF6FF")
+    _box(ax1, 6.90, 3.15, 3.15, 1.75, "2-Layer Multi-Head GATv2", "$K = 4$ heads, Self / In / Out\nResidual + LayerNorm + Drop", PAL["coral"], "#FEF2F2")
     _arr(ax1, 3.10, 4.02, 3.50, 4.02)
     _arr(ax1, 6.45, 4.02, 6.85, 4.02)
 
-    # Row 2 (Tier-1 Forecast -> Tier-2 Any-step Binary Alert)
-    _box(ax1, 0.15, 0.25, 4.50, 1.70, "Tier 1: Multi-Step Forecast Head", "Predicts continuous h = 1..12 (5–60m)\n[Flow q̂, Occ ô, Speed v̂] (L1Loss)", PAL["navy"], "#F8FAFC")
-    _box(ax1, 5.45, 0.25, 4.60, 1.70, "Tier 2: Immediate Binary Alert (t)", "Any-step: max_{1≤h≤W} I[v̂ < v_hd ∧ ô ≥ o_sat]\nOutput A_i(t; W) ∈ {0: Normal, 1: Alert}", PAL["teal"], "#ECFDF5")
+    _box(ax1, 0.15, 0.25, 4.50, 1.70, "Tier 1: Multi-Step Forecast Head", r"Continuous $h = 1\dots 12$ (5–60 min)" + "\n" + r"[Flow $\hat{q}$, Occ $\hat{o}$, Speed $\hat{v}$] (L1Loss)", PAL["navy"], "#F8FAFC")
+    _box(ax1, 5.45, 0.25, 4.60, 1.70, "Tier 2: Immediate Binary Alert (t)", r"Any-step: $\max_h\ \mathbb{I}[\hat{v} < v_{\mathrm{hd}} \wedge \hat{o} \geq o_{\mathrm{sat}}]$" + "\n" + r"Output $A_i(t; W) \in \{0:\mathrm{Normal},\; 1:\mathrm{Alert}\}$", PAL["teal"], "#ECFDF5")
 
-    # Clean orthogonal routing from GATv2 down to Tier 1 (completely above Tier 2!)
     ax1.plot([8.45, 8.45, 3.45], [3.08, 2.52, 2.52], color=PAL["coral"], lw=1.45, zorder=3)
     _arr(ax1, 3.45, 2.55, 3.45, 2.02, col=PAL["coral"], lw=1.45)
-    ax1.text(6.65, 2.66, "Spatial embedding h_i^(2)", fontsize=6.6, color=PAL["coral"], fontweight="bold", ha="center", va="bottom")
+    ax1.text(6.65, 2.66, r"Spatial embedding $\mathbf{h}_i^{(2)}$", fontsize=6.6, color=PAL["coral"], fontweight="bold", ha="center", va="bottom")
 
-    # Residual skip from LSTM to Tier 1 (left of the coral bus)
     ax1.plot([4.95, 4.95, 1.65], [3.08, 2.74, 2.74], color=PAL["blue"], lw=1.25, ls="--", zorder=3)
     _arr(ax1, 1.65, 2.77, 1.65, 2.02, col=PAL["blue"], lw=1.25, ls="--")
-    ax1.text(2.45, 2.84, "Residual skip h_i^(0)", fontsize=6.4, color=PAL["blue"], style="italic", ha="center", va="bottom")
+    ax1.text(2.45, 2.84, r"Residual skip $\mathbf{h}_i^{(0)}$", fontsize=6.4, color=PAL["blue"], style="italic", ha="center", va="bottom")
 
-    # Clean Tier 1 -> Tier 2 arrow
     _arr(ax1, 4.72, 1.10, 5.38, 1.10, col=PAL["teal"], lw=1.65)
-    ax1.text(5.05, 1.38, "ô, v̂", fontsize=7.0, fontweight="bold", color=PAL["teal"], ha="center")
+    ax1.text(5.05, 1.38, r"$\hat{o},\ \hat{v}$", fontsize=7.0, fontweight="bold", color=PAL["teal"], ha="center")
 
-    # ==================== Panel (b): Dynamic GATv2 Spatial Message Passing ====================
     ax2.set_xlim(0, 10.2)
     ax2.set_ylim(0, 5.5)
     ax2.axis("off")
-    ax2.set_title("(b) Zoom-In: Typed Dynamic GATv2 Attention at Target Station i", fontweight="bold", pad=4)
+    ax2.set_title("(b) Zoom-In: Typed Dynamic GATv2 Attention at Target Station $i$", fontweight="bold", pad=4)
 
     ax2.add_patch(FancyBboxPatch((0.15, 2.18), 9.90, 3.08, boxstyle="round,pad=0.08,rounding_size=0.16", edgecolor="#CBD5E1", facecolor="#F8FAFC", lw=0.9, ls="--", zorder=0))
     ax2.text(5.10, 5.08, "Inductive Typed Directed Freeway Subgraph (Shared Weights Across Any City)", ha="center", va="top", fontsize=7.1, fontweight="bold", color=PAL["slate"])
 
     nodes = [
-        (1.45, 3.52, "u\nUpstream", PAL["amber"], "#FFFBEB"),
-        (5.10, 3.52, "i\nTarget", PAL["navy"], "#DBEAFE"),
-        (8.75, 3.52, "d\nDownstream", PAL["coral"], "#FEE2E2"),
+        (1.45, 3.52, "$u$\nUpstream", PAL["amber"], "#FFFBEB"),
+        (5.10, 3.52, "$i$\nTarget", PAL["navy"], "#DBEAFE"),
+        (8.75, 3.52, "$d$\nDownstream", PAL["coral"], "#FEE2E2"),
     ]
     for nx_p, ny_p, nlbl, ec, fc in nodes:
         c = Circle((nx_p, ny_p), radius=0.80, edgecolor=ec, facecolor=fc, lw=1.7, zorder=3)
@@ -175,24 +304,24 @@ def make_fig01_stgatv2_architecture() -> None:
         ax2.text(nx_p, ny_p, nlbl, ha="center", va="center", fontsize=6.8, fontweight="bold", color=ec, zorder=4)
 
     _arr(ax2, 2.30, 3.60, 4.25, 3.60, col=PAL["amber"], lw=2.0)
-    ax2.text(3.28, 4.18, "In (Upstream)\nr_In, α_{i,u}", ha="center", va="center", fontsize=6.7, fontweight="bold", color="#B45309", bbox=dict(boxstyle="round,pad=0.14", fc="white", ec=PAL["amber"], lw=0.7))
+    ax2.text(3.28, 4.18, "In (Upstream)\n" + r"$r_{\mathrm{In}},\ \alpha_{i,u}$", ha="center", va="center", fontsize=6.7, fontweight="bold", color="#B45309", bbox=dict(boxstyle="round,pad=0.14", fc="white", ec=PAL["amber"], lw=0.7))
 
     _arr(ax2, 7.90, 3.60, 5.95, 3.60, col=PAL["coral"], lw=2.4)
-    ax2.text(6.92, 4.18, "Out (Spillback)\nr_Out, α_{i,d} ↑", ha="center", va="center", fontsize=6.7, fontweight="bold", color=PAL["coral"], bbox=dict(boxstyle="round,pad=0.14", fc="white", ec=PAL["coral"], lw=0.8))
+    ax2.text(6.92, 4.18, "Out (Spillback)\n" + r"$r_{\mathrm{Out}},\ \alpha_{i,d}\uparrow$", ha="center", va="center", fontsize=6.7, fontweight="bold", color=PAL["coral"], bbox=dict(boxstyle="round,pad=0.14", fc="white", ec=PAL["coral"], lw=0.8))
 
     ax2.annotate("", xy=(7.6, 2.48), xytext=(2.6, 2.48), arrowprops=dict(arrowstyle="->", color=PAL["muted"], lw=1.2, ls=":"))
-    ax2.text(5.10, 2.31, "Physical traffic flow direction  (queue shockwaves propagate backward d → i)", ha="center", va="center", fontsize=6.4, color=PAL["slate"], style="italic")
+    ax2.text(5.10, 2.31, r"Physical traffic flow direction  (queue shockwaves propagate backward $d \rightarrow i$)", ha="center", va="center", fontsize=6.4, color=PAL["slate"], style="italic")
 
     _arr(ax2, 4.74, 4.30, 5.46, 4.30, col=PAL["navy"], lw=1.55, rad=-0.85)
-    ax2.text(5.10, 4.74, "Self (r_Self, α_{i,i})", ha="center", va="center", fontsize=6.6, fontweight="bold", color=PAL["navy"])
+    ax2.text(5.10, 4.74, r"Self ($r_{\mathrm{Self}},\ \alpha_{i,i}$)", ha="center", va="center", fontsize=6.6, fontweight="bold", color=PAL["navy"])
 
     _box(
         ax2, 0.15, 0.16, 9.90, 1.72,
         "Dynamic Edge-Typed GATv2 Scoring & Aggregation (4 Heads)",
-        "1. Score:  e_{ij}^(k) = a_k^T LeakyReLU( W_l h_i + W_r h_j + r_{type(i,j)} )\n"
-        "2. Attention:  α_{ij}^(k) = softmax_j( e_{ij}^(k) )   →   adapts live to pre-high-density signals\n"
-        "3. Update:  h_i' = LayerNorm( h_i + Concat_k( Σ_{j ∈ {Self,In,Out}} α_{ij}^(k) W_r^(k) h_j ) )",
-        PAL["navy"], "#FFFFFF", fs_t=7.3, fs_s=6.3
+        r"1. Score: $e_{ij}^{(k)} = \mathbf{a}_k^\top\,\mathrm{LeakyReLU}(\mathbf{W}_\ell^{(k)}\mathbf{h}_i + \mathbf{W}_r^{(k)}\mathbf{h}_j + \mathbf{r}_{e_{ij}}^{(k)})$" + "\n"
+        r"2. Attention: $\alpha_{ij}^{(k)} = \mathrm{softmax}_j(e_{ij}^{(k)}) \rightarrow$ adapts to pre-high-density signals" + "\n"
+        r"3. Update: $\mathbf{h}_i' = \mathrm{LayerNorm}(\mathbf{h}_i + \mathrm{Concat}_k(\sum_j \alpha_{ij}^{(k)} \mathbf{W}_r^{(k)} \mathbf{h}_j))$",
+        PAL["navy"], "#FFFFFF", fs_t=7.3, fs_s=6.0
     )
 
     fig.tight_layout(h_pad=0.8)
@@ -230,8 +359,8 @@ def make_fig02_fundamental_and_workday(bundle08: dict) -> None:
     ax = axes[0]
     sc = ax.scatter(oc_r[samp], fl_r[samp], c=sp_r[samp], cmap="RdYlBu", vmin=18, vmax=68, s=3.0, alpha=0.34, rasterized=True)
     ax.plot(bc, bq, color=PAL["navy"], lw=2.3, label="Mean Flow Q(o)")
-    ax.axvline(th.o_sat, color="#0F172A", ls="--", lw=1.25, label=f"o_sat = {th.o_sat:.4f}")
-    ax.axvline(th.o_crit, color=PAL["coral"], ls=":", lw=1.45, label=f"o_crit = {th.o_crit:.4f}")
+    ax.axvline(th.o_sat, color="#0F172A", ls="--", lw=1.25, label=f"$o_{{\\mathrm{{sat}}}} = {th.o_sat:.4f}$")
+    ax.axvline(th.o_crit, color=PAL["coral"], ls=":", lw=1.45, label=f"$o_{{\\mathrm{{crit}}}} = {th.o_crit:.4f}$")
     ax.annotate(
         "Capacity Drop (-13.7%)\nFlow falls under overload",
         xy=(0.34, 382), xytext=(0.345, 130),
@@ -279,7 +408,7 @@ def make_fig02_fundamental_and_workday(bundle08: dict) -> None:
     for i_s, (a, b) in enumerate(merge_phase_spans(hrs_24, hd[s0:s1, 22], 2.5 / 60)):
         ax.axvspan(a, b, color=PAL["coral"], alpha=0.18, lw=0, label="Detected High-Density (H = 1)" if i_s == 0 else None)
     ax.plot(hrs_24, spd[s0:s1, 22], color=PAL["navy"], lw=1.7, label="Actual Speed (mph)")
-    ax.axhline(th.v_cong, color=PAL["coral"], ls="--", lw=1.2, label=f"v_hd = {th.v_cong:.1f} mph")
+    ax.axhline(th.v_cong, color=PAL["coral"], ls="--", lw=1.2, label=f"$v_{{\\mathrm{{hd}}}} = {th.v_cong:.1f}$ mph")
     ax.grid(axis="y", alpha=0.65)
     ax.set_xlim(0, 24)
     ax.set_ylim(14, 88)
@@ -831,12 +960,12 @@ def make_fig08_pems04_thresholds(bundle08: dict, bundle04: dict) -> None:
 
     ax = axes[0]
     ax.grid(True, alpha=0.6)
-    ax.plot(x8, q8, color=PAL["navy"], lw=2.2, marker="o", ms=3.0, label=f"PEMS08 Train (o_sat = {th8.o_sat:.4f})")
-    ax.plot(x4, q4, color=PAL["coral"], lw=2.1, ls="--", marker="s", ms=2.8, label=f"PEMS04 Train (o_sat = {th4.o_sat:.4f})")
+    ax.plot(x8, q8, color=PAL["navy"], lw=2.2, marker="o", ms=3.0, label=f"PEMS08 Train ($o_{{\\mathrm{{sat}}}} = {th8.o_sat:.4f}$)")
+    ax.plot(x4, q4, color=PAL["coral"], lw=2.1, ls="--", marker="s", ms=2.8, label=f"PEMS04 Train ($o_{{\\mathrm{{sat}}}} = {th4.o_sat:.4f}$)")
     ax.axvline(th8.o_sat, color=PAL["navy"], ls=":", lw=1.35)
     ax.axvline(th4.o_sat, color=PAL["coral"], ls=":", lw=1.35)
     ax.annotate(
-        f"Auto-adapted o_sat:\n{th8.o_sat:.4f} → {th4.o_sat:.4f}",
+        f"Auto-adapted $o_{{\\mathrm{{sat}}}}$:\n{th8.o_sat:.4f} → {th4.o_sat:.4f}",
         xy=(th4.o_sat, 420), xytext=(0.245, 520),
         fontsize=8.0, fontweight="bold", color=PAL["coral"], ha="center",
         bbox=dict(boxstyle="round,pad=0.22", fc="white", ec=PAL["coral"], lw=0.9),
@@ -844,14 +973,14 @@ def make_fig08_pems04_thresholds(bundle08: dict, bundle04: dict) -> None:
     )
     ax.set_ylim(0, 590)
     ax.set_ylabel("Mean Flow Q(o) (veh/5m)")
-    ax.set_title("(a) Train-Only Q(o): Automatic o_sat Adaptation on PEMS04", fontweight="bold")
+    ax.set_title("(a) Train-Only $Q(o)$: Automatic $o_{\\mathrm{sat}}$ Adaptation on PEMS04", fontweight="bold")
     ax.legend(loc="lower right", fontsize=7.8, frameon=True, facecolor="white", edgecolor=PAL["grid"])
 
     ax = axes[1]
     ax.grid(True, alpha=0.6)
     ax.axvspan(th4.o_sat, 0.42, ymin=0.0, ymax=(th4.v_cong - 12) / (73 - 12), color=PAL["coral"], alpha=0.08, label="High-Density Zone (PEMS04)")
-    ax.plot(x8, v8, color=PAL["navy"], lw=2.2, marker="o", ms=3.0, label=f"PEMS08 (v_hd = {th8.v_cong:.2f} mph)")
-    ax.plot(x4, v4, color=PAL["coral"], lw=2.1, ls="--", marker="s", ms=2.8, label=f"PEMS04 (v_hd = {th4.v_cong:.2f} mph)")
+    ax.plot(x8, v8, color=PAL["navy"], lw=2.2, marker="o", ms=3.0, label=f"PEMS08 ($v_{{\\mathrm{{hd}}}} = {th8.v_cong:.2f}$ mph)")
+    ax.plot(x4, v4, color=PAL["coral"], lw=2.1, ls="--", marker="s", ms=2.8, label=f"PEMS04 ($v_{{\\mathrm{{hd}}}} = {th4.v_cong:.2f}$ mph)")
     ax.axhline(th8.v_cong, color=PAL["navy"], ls=":", lw=1.1, alpha=0.8)
     ax.axhline(th4.v_cong, color=PAL["coral"], ls="-.", lw=1.1, alpha=0.8)
     ax.axvline(th8.o_sat, color=PAL["navy"], ls=":", lw=1.2)
@@ -1091,7 +1220,7 @@ def make_fig11_gatv2_cross_city(bundle08: dict, bundle04: dict) -> None:
     )
     ax.set_xticks(xc, cats)
     ax.set_ylim(0, 0.60)
-    ax.set_ylabel("Mean Attention (∑α_ij)")
+    ax.set_ylabel(r"Mean Attention ($\sum\alpha_{ij}$)")
     ax.set_title(f"(a) Held-Out PEMS04 ({len(attn4['bn_summary_df'])} Bottlenecks): Out Spillback Surge", fontweight="bold")
     ax.legend(frameon=False, loc="upper center", ncol=2, fontsize=8.0)
 
@@ -1113,7 +1242,7 @@ def make_fig11_gatv2_cross_city(bundle08: dict, bundle04: dict) -> None:
         ax.text(max(r.alpha_normal, r.alpha_pre_cong) + xmax_e * 0.025, idx_r, f"{diff:+.4f}", va="center", fontsize=7.9, fontweight="bold" if diff > 0.005 else "normal", color=col_d)
     ax.set_yticks(ye, edge_lbls, fontsize=8.0)
     ax.set_xlim(0, xmax_e * 1.35)
-    ax.set_xlabel("GATv2 Dynamic Edge Attention Weight α_ij")
+    ax.set_xlabel(r"GATv2 Dynamic Edge Attention Weight $\alpha_{ij}$")
     ax.set_title("(b) PEMS08 Bottleneck N22: All 4/4 Out Edges Rise (+66.7%)", fontweight="bold")
     ax.legend(loc="upper right", fontsize=8.0, frameon=True, facecolor="white", edgecolor=PAL["grid"])
 
