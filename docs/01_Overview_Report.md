@@ -5,18 +5,18 @@
 
 ---
 
-## 1. Bối cảnh, Câu hỏi Nghiên cứu & Lộ trình
+## 1. Bối cảnh, Ba Khoảng trống Nghiên cứu & Hai Câu hỏi (`v8`)
 
-Trên mạng lưới đường cao tốc đô thị, ùn tắc hiếm khi bùng phát đồng loạt ở mọi tuyến đường mà thường khởi phát tại một số **nút thắt cổ chai** rồi lan truyền ngược dòng sang các đoạn lân cận. Các hệ thống giám sát truyền thống chỉ cảnh báo sau khi vận tốc tại chỗ đã giảm sâu, khiến công tác điều tiết rơi vào thế bị động.
+Trên mạng lưới đường cao tốc đô thị, sự cố vỡ dòng hiếm khi bùng phát đồng loạt ở mọi tuyến đường mà thường khởi phát tại một số **nút thắt cổ chai** rồi lan truyền ngược dòng sang các đoạn lân cận. Các hệ thống giám sát truyền thống chỉ cảnh báo sau khi vận tốc tại chỗ đã giảm sâu, để lại **ba khoảng trống nghiên cứu rõ rệt**: (1) chưa có công thức chuẩn thống nhất tự thích nghi để nhận diện **trạng thái tắc nghẽn mật độ cao** giữa các thành phố; (2) thiếu hệ tín hiệu tiền tắc nghẽn tường minh theo cả **thời gian** và **không gian**; và (3) phần lớn nghiên cứu chuẩn hóa trên PeMS chỉ dự báo đơn biến `Flow`, thiếu bài toán **cảnh báo sớm trạng thái mật độ cao nhị phân ngay tại thời điểm $t$**.
 
-* **Đề tài nghiên cứu:** *Tín hiệu Tiền tắc nghẽn Hướng Vật lý cho Bài toán Dự báo Điểm nghẽn Cao tốc bằng Mạng Chú ý Đồ thị* (*Physics-Informed Pre-Congestion Signals for Freeway Bottleneck Forecasting with Graph Attention*).
-* **Hai Câu hỏi Nghiên cứu (RQ1 – RQ2):**
-  1. **RQ1 (Xác định tắc nghẽn & Tín hiệu tiền tắc nghẽn — `NB03` trên `PEMS08`):** *Làm thế nào xác định trạng thái tắc nghẽn và trích xuất các dấu hiệu tiền tắc nghẽn trực tiếp từ dữ liệu cảm biến đa biến?*
-  2. **RQ2 (Đánh giá đóng góp đặc trưng trên mô hình dự báo đồ thị — `NB04` trên `PEMS08`, kiểm chứng độc lập trên `PEMS04` ở `NB05`):** *Việc bổ sung các dấu hiệu tiền tắc nghẽn có giúp các mô hình dự báo đồ thị (gồm mô hình chú ý đồ thị) dự đoán điểm tắc nghẽn tương lai tốt hơn không, và từng dấu hiệu đóng góp ra sao?*
+* **Đề tài nghiên cứu:** *Tín hiệu Tiền tắc nghẽn Hướng Vật lý cho Bài toán Dự báo và Cảnh báo sớm Tắc nghẽn Cao tốc bằng Mạng Chú ý Đồ thị* (*Physics-Informed Pre-Congestion Signals for Freeway Bottleneck Forecasting and Early Warning with Graph Attention*).
+* **Hai Câu hỏi Nghiên cứu (`RQ1 – RQ2`, phiên bản `v8`):**
+  1. **RQ1 (Tín hiệu Tiền tắc nghẽn theo Thời gian & Không gian — `NB03` trên `PEMS08`):** *Trước khi sự kiện tắc nghẽn cao tốc bùng phát, đâu là những tín hiệu tiền tắc nghẽn rõ ràng nhất theo cả chiều thời gian và lan truyền không gian?*
+  2. **RQ2 (Hiệu quả Cảnh báo sớm Trạng thái Tắc nghẽn Mật độ cao — `NB04` trên `PEMS08`, kiểm chứng độc lập trên `PEMS04` ở `NB05`):** *Việc tích hợp các tín hiệu tiền tắc nghẽn này có giúp mô hình cảnh báo sớm trạng thái tắc nghẽn mật độ cao tốt hơn trên các mạng lưới cao tốc độc lập hay không?*
 
 ### Hệ thống công cụ & Lộ trình 5 bước
 * **Công cụ kỹ thuật:** `Python 3.12`, `PyTorch`, `Scikit-learn`, `NetworkX`, `NumPy`, `Pandas`, `SciPy`, `Matplotlib`, `Seaborn` (cố định `SEED = 42`).
-* **Quy trình 5 bước:** (`01`) Tổng quan & Chọn dữ liệu → (`02`) Làm sạch & Phục hồi theo Chen et al. (2003) → (`03`) Khám phá, Xác định Tắc nghẽn & Tín hiệu Tiền tắc nghẽn (`RQ1`, thuần `PEMS08`) → (`04`) Mô hình hóa & Đánh giá Đóng góp Đặc trưng (`RQ2`, `PEMS08`) → (`05`) Kiểm chứng chéo Độc lập trên `PEMS04`.
+* **Quy trình 5 bước:** (`01`) Tổng quan & Chọn dữ liệu → (`02`) Làm sạch & Phục hồi theo **Chen et al. (2003)** → (`03`) Khám phá, Công thức Mật độ cao & Tín hiệu Tiền tắc nghẽn (`RQ1`, thuần `PEMS08`) → (`04`) Dự báo & Cảnh báo sớm Nhị phân `Any-step` + Kiểm chứng ngược `PFI/GATv2` (`RQ2`, `PEMS08`) → (`05`) Kiểm chứng Đối xứng Độc lập trên `PEMS04` & Kết luận.
 
 ---
 

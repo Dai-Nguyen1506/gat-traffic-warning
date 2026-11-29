@@ -1,5 +1,6 @@
-# Báo cáo Bước 03: Khám phá Dữ liệu, Xác định Trạng thái Tắc nghẽn và Phân tích Dấu hiệu Tiền tắc nghẽn trên `PEMS08`
+# Báo cáo Bước 03: Nhận diện Trạng thái Tắc nghẽn Mật độ cao & Tín hiệu Tiền tắc nghẽn trên `PEMS08` (`RQ1`)
 
+* **Câu hỏi Nghiên cứu (`RQ1`, `v8`):** *Trước khi sự kiện tắc nghẽn cao tốc bùng phát, đâu là những tín hiệu tiền tắc nghẽn rõ ràng nhất theo cả chiều thời gian và lan truyền không gian?*
 * **Tệp nguồn:** [`03_EDA_and_Bottleneck_Analysis.ipynb`](../notebooks/03_EDA_and_Bottleneck_Analysis.ipynb), mô-đun tính toán [`src/bottlenecks.py`](../src/bottlenecks.py) và mô-đun biểu đồ [`src/plots_nb03.py`](../src/plots_nb03.py)
 * **Dữ liệu đầu vào:** `datasets/cleaned/PEMS08_clean.npz` (`17.856 × 170 × 3`, `62` ngày từ `01/07` đến `31/08/2016`, `277` cạnh có hướng duy nhất, `0` lỗi tồn đọng từ Bước 02). Tập `PEMS04` giữ độc lập hoàn toàn cho bước kiểm chứng chéo cuối cùng (`NB05`).
 * **Tệp đầu ra bàn giao:** [`PEMS08_bottlenecks.csv`](../outputs/PEMS08_bottlenecks.csv), [`PEMS08_network.gexf`](../outputs/PEMS08_network.gexf) cùng `6` biểu đồ `300 DPI` tại `outputs/figures/nb03_*.png`.
@@ -27,9 +28,9 @@
 
 ---
 
-## 2. Xác định Ngưỡng Tắc nghẽn từ Biểu đồ Cơ bản và Lý giải Loại trừ Lưu lượng
+## 2. Đề xuất Công thức Nhận diện Trạng thái Tắc nghẽn Mật độ cao từ Biểu đồ Cơ bản và Loại trừ `Flow`
 
-Áp dụng quy chuẩn liên bang Hoa Kỳ **FHWA (23 CFR Part 490 / NPMRDS)** kết hợp nguyên lý Biểu đồ cơ bản (**Chen et al., 2004**; **Choe et al., 2002**; **Cassidy & Bertini, 1999**), Phần 2 xác định ranh giới nhị phân **`Thông thoáng` vs. `Tắc thực`** trực tiếp từ dữ liệu `PEMS08`:
+Kế thừa các nguyên lý đã chứng minh từ văn học (**FHWA 23 CFR 490.705** `< 60%` vận tốc giới hạn, **Chen et al., 2004**, **Choe et al., *TRR* 1811, 2002**, **Persaud & Hall, 1989**, **Cassidy & Bertini, 1999** và **Kerner, 2004**), Phần 2 tổng hợp công thức tự hiệu chuẩn nhận diện **trạng thái tắc nghẽn mật độ cao** trực tiếp từ dữ liệu `PEMS08` (làm mốc $t = 0$ cho bước kiểm chứng tín hiệu; bản thân công thức không tham gia tính giá trị của `14` đặc trưng đầu vào):
 
 | Tham số tự tính trên `PEMS08` | Giá trị tính ra | Cơ sở & Đối chiếu lý thuyết |
 | :--- | :---: | :--- |

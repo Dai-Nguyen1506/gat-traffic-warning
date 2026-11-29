@@ -1,8 +1,9 @@
-# Báo cáo Bước 04: Mô hình hóa `ST-GAT (LSTM → GATv2)` và Đánh giá Đóng góp Các Nhóm Đặc trưng trên `PEMS08`
+# Báo cáo Bước 04: Dự báo Đa biến & Cảnh báo sớm Tắc nghẽn Mật độ cao trên `PEMS08` (`RQ2`)
 
+* **Câu hỏi Nghiên cứu (`RQ2`, `v8`):** *Việc tích hợp các tín hiệu tiền tắc nghẽn này có giúp mô hình cảnh báo sớm trạng thái tắc nghẽn mật độ cao tốt hơn trên các mạng lưới cao tốc độc lập hay không?*
 * **Tệp nguồn:** [`04_Modeling_and_Feature_Contribution.ipynb`](../notebooks/04_Modeling_and_Feature_Contribution.ipynb) · Mã nguồn `PyTorch`: [`src/data.py`](../src/data.py), [`src/models.py`](../src/models.py), [`src/train.py`](../src/train.py), [`src/explain.py`](../src/explain.py), [`src/plots_nb04.py`](../src/plots_nb04.py).
 * **Dữ liệu đầu vào:** `datasets/cleaned/PEMS08_clean.npz` (`17.856 × 170 × 3`, `62` ngày, `0` lỗi tồn đọng) cùng đồ thị có hướng 2 chiều `718` cạnh (`170 Self + 277 In thượng nguồn + 271 Out hạ nguồn`). Tập `PEMS04` giữ độc lập hoàn toàn cho Bước 05 (`NB05`).
-* **Tệp đầu ra bàn giao:** `6` checkpoint PyTorch (`outputs/models/stgatv2_pems08_*.pt`), `3` bảng định lượng ([`nb04_ablation_summary.csv`](../outputs/nb04_ablation_summary.csv), [`nb04_horizon_results.csv`](../outputs/nb04_horizon_results.csv), [`nb04_permutation_importance.csv`](../outputs/nb04_permutation_importance.csv)) và `4` biểu đồ `300 DPI` tại `outputs/figures/nb04_*.png`.
+* **Tệp đầu ra bàn giao:** `6` checkpoint PyTorch (`outputs/models/stgatv2_pems08_*.pt`), `4` bảng định lượng ([`nb04_ablation_summary.csv`](../outputs/nb04_ablation_summary.csv), [`nb04_horizon_results.csv`](../outputs/nb04_horizon_results.csv), [`nb04_window_warning.csv`](../outputs/nb04_window_warning.csv), [`nb04_permutation_importance.csv`](../outputs/nb04_permutation_importance.csv)) và `4` biểu đồ `300 DPI` tại `outputs/figures/nb04_*.png`.
 
 ---
 
@@ -42,9 +43,11 @@ Kế thừa khung **`ST-GAT`** (**Zhang et al., *IEEE Access* 2019** — đã ch
 
 ---
 
-## 3. Độ nhạy Theo Tầm Dự báo (`15p / 30p / 60p`) & Đánh giá Phụ Đánh dấu Tắc nghẽn
+## 3. Độ nhạy Tầm Dự báo (`15p / 30p / 60p`) & Cảnh báo sớm Nhị phân `Any-step` tại Thời điểm $t$
 
-| Tầm dự báo | Cấu hình | `Std-MAE` | `MAE Speed` (`mph`) | `MAE Occ` | `MAE Flow` (`xe/5p`) | `MAE Speed Điểm nghẽn` | `F1 Tắc` *(phụ)* | `Precision` *(phụ)* | `Recall` *(phụ)* |
+### 3.1. Chi tiết Tầng 1 (`MAE`) & Đánh dấu Đơn điểm theo từng mốc thời gian
+
+| Tầm dự báo | Cấu hình | `Std-MAE` | `MAE Speed` (`mph`) | `MAE Occ` | `MAE Flow` (`xe/5p`) | `MAE Speed Điểm nghẽn` | `F1 Đơn điểm` | `Prec Đơn điểm` | `Rec Đơn điểm` |
 | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | **`15 phút`** | `Raw (3)` | 0,1467 | 1,173 | 0,00655 | 16,55 | 2,050 | 0,7835 | 0,8382 | 0,7356 |
 | **`15 phút`** | `Base (7)` | 0,1428 | 1,152 | 0,00637 | 15,90 | 2,035 | 0,7835 | 0,8360 | 0,7373 |
@@ -56,12 +59,25 @@ Kế thừa khung **`ST-GAT`** (**Zhang et al., *IEEE Access* 2019** — đã ch
 | **`60 phút`** | `Base (7)` | 0,2035 | 1,775 | 0,00872 | 20,81 | 3,406 | 0,5381 | 0,7248 | 0,4279 |
 | **`60 phút`** | **`Full (14)`** | **0,1980** | **1,729** | **0,00849** | **20,17** | **3,334** | **0,5511** | **0,7427** | **0,4381** |
 
-* **Lợi thế mở rộng ở tầm xa (`60 phút`):** `Full (14)` giảm `MAE Speed` `-9,52%` vs `Raw` (`-2,59%` vs `Base`), giảm `MAE Flow` `-15,99%` vs `Raw` (`-3,08%` vs `Base`), đồng thời ở đánh giá phụ đánh dấu tắc nghẽn (ngưỡng thuần `Train`) nâng đồng thời cả `F1` (`0,5511`), `Precision` (`0,7427`) và `Recall` (`0,4381`). Tính chung `Avg 5–60p`, `F1` tăng `0,6866 → 0,6911 → 0,6923` và `Precision` tăng `0,7812 → 0,8015 → 0,8166`.
+### 3.2. Tầng 2 — Cảnh báo sớm Nhị phân `Any-step` ngay tại thời điểm $t$ (`0: Bình thường` / `1: Cảnh báo`)
+
+Áp đối xứng quy tắc `Any-step` trên cửa sổ liên tục $h \in \{1 \dots W\}$ (`15 / 30 / 60 phút`, dùng đúng ngưỡng thuần `Train`: $v < 40{,}26\text{ mph} \land o \ge 0{,}1375$):
+
+| Cấu hình (`PEMS08 Test`) | Cửa sổ **15 phút** (`Acc / F1 / Prec / Rec`) | Cửa sổ **30 phút** (`Acc / F1 / Prec / Rec`) | Cửa sổ **60 phút** (`Acc / F1 / Prec / Rec`) |
+| :--- | :---: | :---: | :---: |
+| **`Raw (3)`** | 99,22% / 0,8345 / 94,13% / 74,95% | 98,82% / 0,7711 / 95,25% / 64,78% | 98,13% / 0,6808 / 96,01% / 52,74% |
+| **`Base (7)`** | 99,23% / 0,8377 / 93,69% / 75,75% | 98,84% / 0,7753 / 94,78% / 65,59% | 98,14% / 0,6860 / 95,63% / 53,48% |
+| **`Base + Nhóm 1 (10)`** | 99,24% / 0,8381 / 94,09% / 75,56% | 98,84% / 0,7762 / 95,18% / 65,53% | 98,15% / 0,6864 / 95,85% / 53,47% |
+| **`Base + Nhóm 2 (9)`** | **99,24% / 0,8392** / 93,43% / **76,17%** | **98,85% / 0,7781** / 94,64% / **66,06%** | **98,16% / 0,6890** / 95,53% / **53,89%** |
+| **`Base + Nhóm 3 (9)`** | 99,24% / 0,8379 / 94,03% / 75,56% | 98,84% / 0,7757 / 95,14% / 65,47% | 98,15% / 0,6861 / 95,92% / 53,40% |
+| **`Full (14)`** | 99,22% / 0,8343 / **94,26%** / 74,84% | 98,83% / 0,7725 / **95,33%** / 64,94% | 98,14% / 0,6835 / **96,09%** / 53,03% |
+
+* **Nhận định hai tầng:** Ở Tầng 1, `Full (14)` dẫn đầu toàn diện (`60p`: `MAE Speed -9,52%`, `MAE Flow -15,99%` vs `Raw`). Ở Tầng 2 (`Any-step`), chất lượng cảnh báo nhị phân tại $t$ đạt **`F1 = 0,834–0,839` (`15p`), `0,773–0,778` (`30p`), `0,684–0,689` (`60p`)** và `Accuracy = 98,1%–99,2%`; trong đó **`Full (14)` giữ `Precision` cao nhất tuyệt đối trên cả 3 cửa sổ (`94,26% / 95,33% / 96,09%`)** (ít báo động giả nhất), còn `Base + Nhóm 2 (9)` đạt đỉnh `F1` cửa sổ do sự đánh đổi `Precision–Recall` tự nhiên của hàm hồi quy `L1Loss`.
 * **Biểu đồ minh họa:** [`nb04_horizon_and_congestion_check.png`](../outputs/figures/nb04_horizon_and_congestion_check.png)
 
 ---
 
-## 4. Trích xuất Đóng góp Đặc trưng (`Permutation Feature Importance`) & Chú ý Cạnh `GATv2`
+## 4. Kiểm chứng Ngược cho `RQ1`: Độ quan trọng Đặc trưng (`Test PFI`) & Chú ý Cạnh `GATv2`
 
 ### 4.1. Xếp hạng Đóng góp theo Nhóm và Từng Đặc trưng (`Test PFI`, `5` lần lặp trên `ST-GAT Full 14`)
 

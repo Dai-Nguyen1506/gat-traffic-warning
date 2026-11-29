@@ -1,9 +1,10 @@
-# Báo cáo Bước 05: Kiểm chứng Đối xứng Toàn diện trên `PEMS04` và Kết luận Toàn Dự án
+# Báo cáo Bước 05: Kiểm chứng Độc lập Toàn diện trên `PEMS04` và Kết luận Toàn Dự án (`v8`)
 
+* **Câu hỏi Nghiên cứu (`RQ2`, `v8`):** *Việc tích hợp các tín hiệu tiền tắc nghẽn này có giúp mô hình cảnh báo sớm trạng thái tắc nghẽn mật độ cao tốt hơn trên các mạng lưới cao tốc độc lập hay không?*
 * **Tệp nguồn:** [`05_Cross_Map_Validation_PEMS04.ipynb`](../notebooks/05_Cross_Map_Validation_PEMS04.ipynb) · Mã nguồn `PyTorch` & biểu đồ: [`src/data.py`](../src/data.py), [`src/models.py`](../src/models.py), [`src/train.py`](../src/train.py), [`src/explain.py`](../src/explain.py), [`src/plots_nb05.py`](../src/plots_nb05.py).
-* **Dữ liệu đầu vào:** `datasets/cleaned/PEMS04_clean.npz` (`16.992 × 307 × 3`, `59` ngày tại khu vực Vịnh San Francisco, `0` lỗi tồn đọng từ Bước 02; `987` cạnh có hướng 2 chiều = `307 Self + 340 In + 340 Out`), hoàn toàn độc lập với quá trình khám phá (`NB03`) và chọn đặc trưng (`NB04`) trên `PEMS08`.
-* **Nguyên tắc công bằng tuyệt đối (*ceteris paribus*):** Toàn bộ **`6` cấu hình đặc trưng** (`Raw 3`, `Base 7`, `+Nhóm 1`, `+Nhóm 2`, `+Nhóm 3`, `Full 14`) đều được huấn luyện lại độc lập trên `PEMS04` bằng **cùng một kiến trúc đóng băng `ST-GAT (LSTM → 2-layer Multi-Head GATv2)`**, cùng tiền xử lý **Chen et al. (2003)**, cùng chuẩn chia **`60 / 20 / 20` (`12 → 12`)** (**LibCity, 2021**; **BasicTS, 2025**) và cùng `SEED = 42` — không so chéo khập khiễng với số liệu bài báo khác huấn luyện trên dữ liệu thô đơn biến.
-* **Tệp đầu ra bàn giao:** `6` checkpoint PyTorch (`outputs/models/stgatv2_pems04_*.pt`), `5` bảng tổng hợp ([`nb05_pems04_ablation_summary.csv`](../outputs/nb05_pems04_ablation_summary.csv), [`nb05_pems04_zeroshot_summary.csv`](../outputs/nb05_pems04_zeroshot_summary.csv), [`nb05_pems04_pfi.csv`](../outputs/nb05_pems04_pfi.csv), [`nb05_cross_map_master_summary.csv`](../outputs/nb05_cross_map_master_summary.csv), [`nb05_pems04_horizon_results.csv`](../outputs/nb05_pems04_horizon_results.csv)) và `4` biểu đồ `300 DPI` tại `outputs/figures/nb05_*.png`.
+* **Dữ liệu đầu vào:** `datasets/cleaned/PEMS04_clean.npz` (`16.992 × 307 × 3`, `59` ngày tại khu vực Vịnh San Francisco, `0` lỗi tồn đọng từ Bước 02; `987` cạnh có hướng 2 chiều = `307 Self + 340 In + 340 Out`), hoàn toàn độc lập với quá trình khám phá (`NB03`) và mô hình hóa (`NB04`) trên `PEMS08`.
+* **Nguyên tắc công bằng tuyệt đối (*ceteris paribus*):** Toàn bộ **`6` cấu hình tín hiệu** đều được đánh giá đối xứng trên `PEMS04` bằng **cùng kiến trúc đóng băng `ST-GATv2`**, cùng tiền xử lý **Chen et al. (2003)**, cùng chuẩn chia **`60 / 20 / 20` (`12 → 12`)** (**LibCity, 2021**; **BasicTS, 2025**) và cùng `SEED = 42`.
+* **Tệp đầu ra bàn giao:** `6` checkpoint PyTorch (`outputs/models/stgatv2_pems04_*.pt`), `6` bảng tổng hợp ([`nb05_pems04_ablation_summary.csv`](../outputs/nb05_pems04_ablation_summary.csv), [`nb05_pems04_zeroshot_summary.csv`](../outputs/nb05_pems04_zeroshot_summary.csv), [`nb05_pems04_pfi.csv`](../outputs/nb05_pems04_pfi.csv), [`nb05_cross_map_master_summary.csv`](../outputs/nb05_cross_map_master_summary.csv), [`nb05_pems04_horizon_results.csv`](../outputs/nb05_pems04_horizon_results.csv), [`nb05_pems04_window_warning.csv`](../outputs/nb05_pems04_window_warning.csv)) và `4` biểu đồ `300 DPI` tại `outputs/figures/nb05_*.png`.
 
 ---
 
@@ -50,7 +51,7 @@
 
 ---
 
-## 3. Tính Nhất quán Xuyên Thành phố: `Test PFI` & Chú ý Cạnh `GATv2`
+## 3. Kiểm chứng Ngược cho `RQ1` Xuyên Thành phố: `Test PFI` & Chú ý Cạnh `GATv2`
 
 | Nhóm đặc trưng (`Test PFI`, `5` lần lặp) | Số biến | `PEMS08 ΔStd-MAE` | `PEMS04 ΔStd-MAE` | `PEMS04 ΔMAE Speed` (`mph`) | Tính nhất quán xuyên bản đồ |
 | :--- | :---: | :---: | :---: | :---: | :--- |
@@ -87,13 +88,26 @@
 | **`30 phút`** | `Raw (3)` / `Base (7)` / **`Full (14)`** | `0,1896 / 0,1821 /` **`0,1794`** | `1,837 / 1,799 /` **`1,771`** | `0,00901 / 0,00864 /` **`0,00851`** | `23,98 / 22,41 /` **`22,12`** | `2,413 / 2,359 /` **`2,341`** | `0,7036 / 0,7118 / 0,7027` | `0,7730 / 0,7851 /` **`0,8140`** | `0,6456 / 0,6511 / 0,6181` |
 | **`60 phút`** | `Raw (3)` / `Base (7)` / **`Full (14)`** | `0,2444 / 0,2231 /` **`0,2193`** | `2,387 / 2,261 /` **`2,225`** | `0,01153 / 0,01047 /` **`0,01022`** | `30,81 / 26,75 /` **`26,43`** | `3,236 / 3,034 /` **`3,019`** | `0,5290 / 0,5668 / 0,5434` | `0,6696 / 0,7274 /` **`0,7588`** | `0,4371 / 0,4643 / 0,4232` |
 
-* Trung bình `5–60p` trên `PEMS04`: **`Full (14)`** dẫn đầu toàn bộ chỉ số hồi quy (`MAE Speed`, `MAE Occ`, `MAE Flow`, `MAE Speed Điểm nghẽn`) ở mọi tầm dự báo (mạnh nhất ở **`60 phút`**: `MAE Speed -6,79%`, `MAE Flow -14,22%` vs `Raw`), đồng thời đạt **`Precision` đánh dấu tắc cao nhất trên mọi mốc (`Avg 0,8308`, `+4,46%pt` vs `Raw`; `60p: 0,7588`, `+8,92%pt` vs `Raw`)**. Do tối ưu thuần `L1` đều toàn mạng, `Recall` thận trọng hơn nhẹ (`0,6180` vs `Base 0,6492`), nên `F1` của `Full (14)` (`0,7088`) vượt `Raw (3)` (`0,7065`) nhưng thấp hơn nhẹ so với `Base (7)` (`0,7192`).
+### 4.3. Tầng 2 — Cảnh báo sớm Nhị phân `Any-step` ngay tại thời điểm $t$ trên `PEMS04` (`0: Bình thường` / `1: Cảnh báo`)
+
+Áp đối xứng quy tắc `Any-step` trên cửa sổ liên tục $h \in \{1 \dots W\}$ (`15 / 30 / 60 phút`, dùng đúng ngưỡng thuần `Train` của `PEMS04`: $v < 40{,}32\text{ mph} \land o \ge 0{,}1025$):
+
+| Cấu hình (`PEMS04 Test`) | Cửa sổ **15 phút** (`Acc / F1 / Prec / Rec`) | Cửa sổ **30 phút** (`Acc / F1 / Prec / Rec`) | Cửa sổ **60 phút** (`Acc / F1 / Prec / Rec`) |
+| :--- | :---: | :---: | :---: |
+| **`Raw (3)`** | 99,09% / 0,8642 / 94,89% / 79,34% | 98,55% / 0,8015 / 95,66% / 68,96% | 97,56% / 0,7076 / 96,22% / 55,95% |
+| **`Base (7)`** | 99,09% / 0,8654 / 94,49% / 79,82% | 98,57% / 0,8056 / 95,19% / 69,83% | 97,61% / 0,7168 / 95,74% / 57,28% |
+| **`Base + Nhóm 1 (10)`** | 99,09% / 0,8656 / 94,67% / 79,73% | 98,56% / 0,8046 / 95,39% / 69,57% | 97,60% / 0,7135 / 95,98% / 56,78% |
+| **`Base + Nhóm 2 (9)`** | **99,11% / 0,8693** / 94,26% / **80,65%** | **98,59% / 0,8091** / 95,04% / **70,44%** | **97,62% / 0,7185** / 95,69% / **57,52%** |
+| **`Base + Nhóm 3 (9)`** | 99,10% / 0,8666 / 94,60% / 79,94% | 98,57% / 0,8055 / 95,33% / 69,73% | 97,60% / 0,7147 / 95,92% / 56,95% |
+| **`Full (14)`** | 99,08% / 0,8625 / **95,20%** / 78,84% | 98,55% / 0,8011 / **95,93%** / 68,76% | 97,58% / 0,7098 / **96,46%** / 56,15% |
+
+* **Nhận định hai tầng trên `PEMS04`:** Ở Tầng 1, **`Full (14)`** dẫn đầu toàn bộ chỉ số hồi quy ở mọi tầm dự báo (mạnh nhất ở **`60 phút`**: `MAE Speed -6,79%`, `MAE Flow -14,22%` vs `Raw`). Ở Tầng 2 (`Any-step`), mô hình đạt **`Accuracy = 99,1% / 98,6% / 97,6%`** và **`F1 = 0,863–0,869` (`15p`), `0,801–0,809` (`30p`), `0,710–0,719` (`60p`)**, với **`Full (14)` giữ `Precision` cao nhất tuyệt đối trên cả 3 cửa sổ (`95,20% / 95,93% / 96,46%`)** và `Base + Nhóm 2 (9)` dẫn đầu `F1` cửa sổ — tái lập nhất quán cơ chế đánh đổi `Precision–Recall` của `L1Loss` từ `PEMS08`.
 * **Biểu đồ minh họa:** [`nb05_final_cross_map_synthesis.png`](../outputs/figures/nb05_final_cross_map_synthesis.png)
 
 ---
 
-## 5. Kết luận Toàn Dự án (`RQ1 + RQ2`) và Giới hạn Nghiên cứu
+## 5. Kết luận Toàn Dự án (`RQ1 + RQ2` — Phiên bản `v8`) và Giới hạn Nghiên cứu
 
-1. **Kết luận `RQ1`:** Công thức tự tính ngưỡng từ Biểu đồ cơ bản + **FHWA (`< 60%` FFS)** thích nghi tự động thuần `Train` giữa `PEMS08` ($o_{\text{sat}} = 0{,}1375$) và `PEMS04` ($o_{\text{sat}} = 0{,}1025$); bộ **`14` đặc trưng cục bộ nhân quả (`H = 12` = `60p`)** kết hợp đồ thị động 2 chiều `In + Out` khắc phục triệt để giới hạn của ngưỡng `Flow` (*Capacity Drop*) và `Betweenness` tĩnh (`p = 0,3966`).
-2. **Kết luận `RQ2`:** Trên cùng một kiến trúc quy nạp gọn nhẹ **`ST-GAT (LSTM → 2-layer GATv2)`** (`11.524 – 12.932` tham số), bổ sung đủ `4` nhóm đặc trưng (`Full 14`) tái lập nhất quán mức giảm `Test Std-MAE` trên **cả hai bản đồ độc lập**: **`-8,19%`** so với `Raw (3)` (`-2,17%` vs `Base`) trên **`PEMS08`** và **`-6,25%`** so với `Raw (3)` (`-1,38%` vs `Base`) trên **`PEMS04`**. Xếp hạng đóng góp `14` đặc trưng đạt tương quan **Spearman `ρ = 0,9956` ($p = 1,03 \times 10^{-13}$)** xuyên hai thành phố (`14/14` dương), `7` tín hiệu vật lý bền vững hơn `STID` trong chuyển giao *Zero-Shot*, và chú ý `GATv2` tập trung rõ vào chiều hạ nguồn dội ngược (`Out`).
-3. **Giới hạn cần nêu rõ trong bài báo IEEE:** *(i)* Hàm mất mát hồi quy `L1` đều toàn mạng giúp `Full (14)` dẫn đầu toàn bộ `MAE` và `Precision` (`0,82–0,83`), nhưng đổi lại `Recall` đuôi tắc xa `60p` còn khiêm tốn (`~0,42–0,44`); *(ii)* đặc trưng chu kỳ `STID` nhạy cảm với dịch chuyển mùa/khung giờ khi chuyển giao *Zero-Shot* và cần tinh chỉnh nhẹ trên thành phố mới; *(iii)* chu kỳ `~2` tháng của `PEMS04/08` chưa bao phủ biến động mùa cả năm hay tai nạn phi chu kỳ.
+1. **Kết luận `RQ1`:** Công thức nhận diện trạng thái tắc nghẽn mật độ cao tự hiệu chuẩn từ Biểu đồ Cơ bản + **FHWA 23 CFR 490.705 (`< 60%` FFS)** thích nghi tự động thuần `Train` giữa `PEMS08` ($o_{\text{sat}} = 0{,}1375$) và `PEMS04` ($o_{\text{sat}} = 0{,}1025$); bộ **`14` tín hiệu cục bộ nhân quả (`H = 12` = `60p`)** kết hợp lan truyền đồ thị động hai chiều `In + Out` khắc phục triệt để hạn chế của ngưỡng `Flow` (*Capacity Drop*) và `Betweenness` tĩnh (`p = 0,3966`).
+2. **Kết luận `RQ2`:** Trên cùng kiến trúc quy nạp đóng băng **`ST-GATv2`** (`11.524 – 12.932` tham số), bổ sung bộ tín hiệu `Full (14)` giảm nhất quán `Test Std-MAE` trên **cả hai bản đồ độc lập**: **`-8,19%`** vs `Raw` (`-2,17%` vs `Base`) trên `PEMS08` và **`-6,25%`** (`-1,38%` vs `Base`) trên `PEMS04`. Khi quy đổi sang **cảnh báo sớm nhị phân `Any-step` tại thời điểm $t$ (`15 / 30 / 60 phút`)**, hệ thống đạt `Accuracy = 97,6%–99,2%`, `F1 = 0,68–0,87`, với **`Full (14)` đạt `Precision` cao nhất tuyệt đối (`94,3%–96,5%`)** trên mọi cửa sổ của cả 2 thành phố. Kiểm chứng ngược xác nhận trọn vẹn `RQ1`: `14/14` kênh đóng góp dương với **Spearman `ρ = 0,9956` ($p = 1,03 \times 10^{-13}$)** và chú ý `GATv2` tập trung rõ vào cạnh hạ lưu dội ngược (`Out`: `+22,5%` trên `PEMS04`, `+66,7%` tại `N22` của `PEMS08`).
+3. **Giới hạn nghiên cứu:** *(i)* Hàm mất mát hồi quy `L1` đều toàn mạng giúp `Full (14)` dẫn đầu toàn bộ `MAE` và `Precision` (`94,3%–96,5%`), nhưng làm `Recall` thận trọng hơn quanh biên cứng, mở ra hướng dùng hàm mất mát có trọng số theo pha mật độ cao; *(ii)* khác biệt hình dạng đỉnh cao điểm sáng/chiều giữa các thành phố tạo dịch chuyển nhỏ ở *Zero-Shot*, gợi ý tinh chỉnh *few-shot*; *(iii)* chu kỳ `~2` tháng của `PEMS04/08` chưa bao phủ biến động mùa cả năm hay tai nạn phi chu kỳ.

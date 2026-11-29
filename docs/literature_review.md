@@ -1,6 +1,6 @@
 # Tổng hợp Văn học Khoa học & Bản đồ Trích dẫn Dự án (`docs/literature_review.md`)
 
-Tài liệu này tổng hợp trọn vẹn **bộ `22` tài liệu tham khảo chính thức** đã được duyệt sử dụng cho lộ trình 5 notebook (`NB01 – NB05`) và bài báo cuối kỳ chuẩn IEEE ($\le 3.000$ từ) của đề tài v7 (*Physics-Informed Pre-Congestion Signals for Freeway Bottleneck Forecasting with Graph Attention*).
+Tài liệu này tổng hợp trọn vẹn **bộ tài liệu tham khảo chính thức** đã được duyệt sử dụng cho lộ trình 5 notebook (`NB01 – NB05`) và bài báo cuối kỳ chuẩn IEEE ($\approx 3.000$ từ) của đề tài `v8` (*Physics-Informed Pre-Congestion Signals for Freeway Bottleneck Forecasting and Early Warning with Graph Attention*).
 
 ---
 
@@ -44,9 +44,9 @@ Tài liệu này tổng hợp trọn vẹn **bộ `22` tài liệu tham khảo c
 2. S. Guo, Y. Lin, N. Feng, C. Song, and H. Wan, "Attention based spatial-temporal graph convolutional networks for traffic flow forecasting," in *Proc. AAAI*, vol. 33, no. 01, pp. 922–929, 2019.
 3. C. Song, Y. Lin, S. Guo, and H. Wan, "Spatial-temporal synchronous graph convolutional networks: A new framework for spatial-temporal network data forecasting," in *Proc. AAAI*, vol. 34, no. 04, pp. 914–921, 2020.
 4. C. Chen, J. Kwon, J. Rice, A. Skabardonis, and P. Varaiya, "Detecting errors and imputing missing data for single-loop surveillance systems," *Transp. Res. Rec.*, vol. 1855, no. 1, pp. 160–167, 2003.
-5. Federal Highway Administration (FHWA), "National Performance Management Measures," *Code of Federal Regulations*, Title 23, Part 490 (23 CFR Part 490), U.S. Dept. of Transportation.
+5. Federal Highway Administration (FHWA), "National Performance Management Measures," *Code of Federal Regulations*, Title 23, Part 490 (23 CFR 490.705), U.S. Dept. of Transportation, 2017.
 6. C. Chen, A. Skabardonis, and P. Varaiya, "Systematic identification of freeway bottlenecks," *Transp. Res. Rec.*, vol. 1867, pp. 46–52, 2004. DOI: `10.3141/1867-06`.
-7. T. Choe, A. Skabardonis, and P. Varaiya, "Freeway performance measurement system (PeMS): An operational analysis tool," in *Proc. 81st Annu. Meeting Transp. Res. Board*, 2002.
+7. T. Choe, A. Skabardonis, and P. Varaiya, "Freeway performance measurement system (PeMS): An operational analysis tool," *Transp. Res. Rec.*, vol. 1811, no. 1, pp. 67–75, 2002.
 8. M. J. Cassidy and R. L. Bertini, "Some traffic features at freeway bottlenecks," *Transp. Res. Part B: Methodol.*, vol. 33, no. 1, pp. 25–42, 1999.
 9. B. S. Kerner, *The Physics of Traffic: Empirical Freeway Pattern Features, Engineering Applications, and Theory*. Berlin, Heidelberg: Springer, 2004.
 10. S. N. Chattopadhyay and A. K. Gupta, "Do multivariate measures anticipate traffic congestion?," *Royal Society Open Science*, vol. 13, no. 5, 252185, 2026. DOI: `10.1098/rsos.252185`.
