@@ -1,10 +1,10 @@
-"""Zero-leakage PyTorch data pipeline for PeMS (60/20/20 split, 12->12 window, Train-only threshold & scaler)."""
+"""Zero-leakage PyTorch data pipeline for PeMS (60/20/20 split, Base 7 features, inductive diffusion matrices)."""
 
 from __future__ import annotations
 
-from collections import OrderedDict
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Sequence, Tuple
+from typing import Dict, Tuple
 
 import numpy as np
 import pandas as pd
@@ -12,46 +12,16 @@ import torch
 from torch.utils.data import Dataset
 
 from src.bottlenecks import (
-    CSD_FEATURE_NAMES,
     CongestionThresholds,
     calibrate_congestion_thresholds,
-    classify_traffic_phases,
-    extract_precongestion_features,
+    calibrate_persistence_duration,
+    compute_raw_high_density,
     extract_time_features,
+    filter_sustained_events,
     load_cleaned_pems,
 )
 
-RAW_FEATURE_NAMES = ["Flow", "Occupancy", "Speed"]
-TIME_FEATURE_NAMES = ["tod_sin", "tod_cos", "dow_sin", "dow_cos"]
-
-# Canonical 14-channel ordering: Raw(3) + Group 4 STID(4) + Group 1-3 Pre-Congestion Signals(7)
-ALL_FEATURE_NAMES: List[str] = RAW_FEATURE_NAMES + TIME_FEATURE_NAMES + list(CSD_FEATURE_NAMES)
-
-# Indices of continuous channels standardized using Train-only mean/std (sin/cos remain in [-1, 1])
-CONTINUOUS_CHANNEL_INDICES: List[int] = [0, 1, 2, 7, 8, 9, 10, 11, 12, 13]
-
-# Named feature groups aligned with NB03 (RQ1)
-FEATURE_GROUPS: Dict[str, List[int]] = OrderedDict(
-    [
-        ("Raw (3 biến gốc)", [0, 1, 2]),
-        ("Nhóm 4 — STID (Chu kỳ thời gian)", [3, 4, 5, 6]),
-        ("Nhóm 1 — Dao động khử dốc", [7, 8, 9]),
-        ("Nhóm 2 — Liên kết đa biến", [10, 11]),
-        ("Nhóm 3 — Độ dốc có dấu", [12, 13]),
-    ]
-)
-
-# 6 controlled feature-set configurations on the frozen ST-GAT (LSTM -> GATv2) architecture
-FEATURE_CONFIGS: Dict[str, List[int]] = OrderedDict(
-    [
-        ("Raw (3)", [0, 1, 2]),
-        ("Base (7)", [0, 1, 2, 3, 4, 5, 6]),
-        ("Base + Nhóm 1 (10)", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]),
-        ("Base + Nhóm 2 (9)", [0, 1, 2, 3, 4, 5, 6, 10, 11]),
-        ("Base + Nhóm 3 (9)", [0, 1, 2, 3, 4, 5, 6, 12, 13]),
-        ("Full (14)", list(range(14))),
-    ]
-)
+BASE_FEATURE_NAMES = ["Flow", "Occupancy", "Speed", "tod_sin", "tod_cos", "dow_sin", "dow_cos"]
 
 # Calendar start day-of-week (0=Mon .. 6=Sun): PEMS08 starts Fri 2016-07-01 (4), PEMS04 starts Mon 2018-01-01 (0)
 DATASET_START_DOW: Dict[str, int] = {
@@ -59,211 +29,190 @@ DATASET_START_DOW: Dict[str, int] = {
     "PEMS04": 0,
 }
 
-# Edge direction types for GATv2
-EDGE_TYPE_SELF = 0
-EDGE_TYPE_IN = 1   # Upstream -> Downstream (original directed road link u -> v)
-EDGE_TYPE_OUT = 2  # Downstream -> Upstream (reverse spillback link v -> u)
 
-
-def build_directed_edge_index(
+def build_diffusion_matrices(
     edges_df: pd.DataFrame,
     num_nodes: int,
-) -> Tuple[np.ndarray, np.ndarray, Dict[str, int]]:
+) -> Tuple[torch.Tensor, torch.Tensor, Dict[str, float]]:
     """
-    Build deduplicated bidirectional edge_index (2, E) with explicit direction types:
-      - 0 (Self): i -> i
-      - 1 (In):   u -> v from original directed edges_df (upstream inflow)
-      - 2 (Out):  v -> u reverse edges not already in original directed edges_df (downstream spillback).
+    Build bidirectional random-walk diffusion transition matrices (Li et al., ICLR 2018):
+      - W[u, v] = exp(-(cost / sigma)^2) for directed edges u -> v
+      - P_f = D_out^{-1} W      (forward / upstream-to-downstream)
+      - P_b = D_in^{-1} W^T     (backward / downstream-to-upstream spillback)
+    Zero-degree rows remain zero so isolated nodes do not produce NaNs.
     """
-    orig_pairs = set()
-    for row in edges_df[["from", "to"]].itertuples(index=False):
-        u, v = int(row[0]), int(row[1])
+    costs = edges_df["cost"].to_numpy(dtype=np.float64)
+    pos_costs = costs[costs > 0]
+    sigma = float(np.std(pos_costs)) if len(pos_costs) > 1 else 1.0
+    sigma = max(sigma, 1e-6)
+
+    w_mat = np.zeros((num_nodes, num_nodes), dtype=np.float64)
+    for row in edges_df[["from", "to", "cost"]].itertuples(index=False):
+        u, v, c = int(row[0]), int(row[1]), float(row[2])
         if 0 <= u < num_nodes and 0 <= v < num_nodes and u != v:
-            orig_pairs.add((u, v))
+            w_mat[u, v] = float(np.exp(-((c / sigma) ** 2)))
 
-    src_list: List[int] = []
-    dst_list: List[int] = []
-    type_list: List[int] = []
+    def _row_normalize(mat: np.ndarray) -> np.ndarray:
+        row_sum = mat.sum(axis=1, keepdims=True)
+        norm = np.divide(mat, row_sum, out=np.zeros_like(mat), where=row_sum > 0)
+        return norm.astype(np.float32)
 
-    # 1. Self-loops
-    for i in range(num_nodes):
-        src_list.append(i)
-        dst_list.append(i)
-        type_list.append(EDGE_TYPE_SELF)
-
-    # 2. Upstream -> Downstream (In)
-    for u, v in sorted(orig_pairs):
-        src_list.append(u)
-        dst_list.append(v)
-        type_list.append(EDGE_TYPE_IN)
-
-    # 3. Downstream -> Upstream (Out / spillback), skipping mutual pairs already added as In
-    n_out = 0
-    for u, v in sorted(orig_pairs):
-        if (v, u) not in orig_pairs:
-            src_list.append(v)
-            dst_list.append(u)
-            type_list.append(EDGE_TYPE_OUT)
-            n_out += 1
-
-    edge_index = np.asarray([src_list, dst_list], dtype=np.int64)
-    edge_type = np.asarray(type_list, dtype=np.int64)
-    edge_meta = {
+    p_f = torch.from_numpy(_row_normalize(w_mat))
+    p_b = torch.from_numpy(_row_normalize(w_mat.T))
+    meta = {
         "n_nodes": int(num_nodes),
-        "n_edges_total": int(len(type_list)),
-        "n_self": int(num_nodes),
-        "n_in": int(len(orig_pairs)),
-        "n_out": int(n_out),
+        "n_directed_edges": int((w_mat > 0).sum()),
+        "sigma_cost": float(sigma),
     }
-    return edge_index, edge_type, edge_meta
+    return p_f, p_b, meta
 
 
-def apply_thresholds(
-    speed: np.ndarray,
-    occ: np.ndarray,
-    thresholds: CongestionThresholds,
-) -> np.ndarray:
-    """Apply Train-calibrated physical congestion rule: (Speed < v_cong) & (Occ >= o_sat)."""
-    return (speed < thresholds.v_cong) & (occ >= thresholds.o_sat)
-
-
-def inverse_scale_targets(
-    y_std: np.ndarray,
-    target_mean: np.ndarray,
-    target_std: np.ndarray,
-    clip_physical: bool = True,
-) -> np.ndarray:
-    """Inverse-transform standardized predictions (..., 3) back to physical [Flow, Occupancy, Speed]."""
-    raw = (y_std * target_std + target_mean).astype(np.float32)
-    if clip_physical:
-        raw[..., 0] = np.clip(raw[..., 0], 0.0, None)
-        raw[..., 1] = np.clip(raw[..., 1], 0.0, 1.0)
-        raw[..., 2] = np.clip(raw[..., 2], 0.0, None)
-    return raw
-
-
-def prepare_pems_bundle(
-    dataset_name: str = "PEMS08",
-    clean_dir: str | Path = "datasets/cleaned",
-    raw_dir: str | Path = "datasets/data",
-    history_steps: int = 12,
-    horizon_steps: int = 12,
-    train_ratio: float = 0.60,
-    val_ratio: float = 0.20,
-    bottleneck_min_freq: float = 0.01,
-) -> Dict[str, object]:
-    """
-    Prepare zero-leakage chronological 60/20/20 PeMS bundle for 12 -> 12 multi-step forecasting:
-      1. Calibrate congestion thresholds (v_cong, o_sat) STRICTLY on Train (60%), then apply to Val & Test.
-      2. Identify bottleneck stations (congestion_freq >= 1%) STRICTLY on Train (60%).
-      3. Standardize continuous channels STRICTLY using Train (60%) mean/std.
-      4. Enforce causal window margin (2 * H - 2 = 22 steps) inside each split so zero past data crosses split boundaries.
-    """
-    data, edges_df = load_cleaned_pems(dataset_name, clean_dir=clean_dir, raw_dir=raw_dir)
-    T, N, _ = data.shape
-    t_train_end = int(T * train_ratio)
-    t_val_end = int(T * (train_ratio + val_ratio))
-
-    # 1. Train-only congestion threshold calibration (zero leakage into Val/Test)
-    train_thresholds = calibrate_congestion_thresholds(
-        data[:t_train_end, :, 0],
-        data[:t_train_end, :, 1],
-        data[:t_train_end, :, 2],
-    )
-    _, is_congested, is_synchronized = classify_traffic_phases(
-        data[:, :, 2], data[:, :, 1], train_thresholds
-    )
-
-    # Train-only bottleneck mask (stations with >= 1% congestion in Train split)
-    train_cong_freq = is_congested[:t_train_end].mean(axis=0)
-    bottleneck_mask = train_cong_freq >= bottleneck_min_freq
-    bottleneck_nodes = np.where(bottleneck_mask)[0].astype(np.int64)
-    bottleneck_nodes = bottleneck_nodes[np.argsort(-train_cong_freq[bottleneck_nodes])]
-
-    # 2. Extract all 14 local features: Raw(3) + STID(4) + Pre-congestion CSD(7)
-    start_dow = DATASET_START_DOW.get(dataset_name, 0)
-    time4 = extract_time_features(T, N, start_dow=start_dow)
-    csd7 = extract_precongestion_features(data, window=history_steps)
-    feats_raw = np.concatenate([data, time4, csd7], axis=-1).astype(np.float32)  # (T, N, 14)
-
-    # 3. Train-only standardization on continuous channels (skip initial padded csd steps < history_steps - 1)
-    fit_slice = feats_raw[history_steps - 1 : t_train_end]
-    feat_mean = np.zeros(14, dtype=np.float32)
-    feat_std = np.ones(14, dtype=np.float32)
-    for ch in CONTINUOUS_CHANNEL_INDICES:
-        vals = fit_slice[:, :, ch]
-        feat_mean[ch] = float(vals.mean())
-        feat_std[ch] = float(max(vals.std(), 1e-6))
-
-    feats_scaled = ((feats_raw - feat_mean) / feat_std).astype(np.float32)
-    target_mean = feat_mean[:3].copy()
-    target_std = feat_std[:3].copy()
-    targets_scaled = feats_scaled[:, :, :3].copy()
-
-    # 4. Strictly isolated anchor indices per split (earliest csd lookback = t - 2*H + 2 stays inside split)
-    margin = 2 * history_steps - 2
-    t_train = np.arange(margin, t_train_end - horizon_steps, dtype=np.int64)
-    t_val = np.arange(t_train_end + margin, t_val_end - horizon_steps, dtype=np.int64)
-    t_test = np.arange(t_val_end + margin, T - horizon_steps, dtype=np.int64)
-
-    edge_index, edge_type, edge_meta = build_directed_edge_index(edges_df, num_nodes=N)
-
-    return {
-        "dataset_name": dataset_name,
-        "data_raw": data,
-        "edges_df": edges_df,
-        "edge_index": edge_index,
-        "edge_type": edge_type,
-        "edge_meta": edge_meta,
-        "feats_raw": feats_raw,
-        "feats_scaled": feats_scaled,
-        "targets_scaled": targets_scaled,
-        "feat_mean": feat_mean,
-        "feat_std": feat_std,
-        "target_mean": target_mean,
-        "target_std": target_std,
-        "train_thresholds": train_thresholds,
-        "is_congested": is_congested,
-        "is_synchronized": is_synchronized,
-        "train_cong_freq": train_cong_freq,
-        "bottleneck_mask": bottleneck_mask,
-        "bottleneck_nodes": bottleneck_nodes,
-        "history_steps": history_steps,
-        "horizon_steps": horizon_steps,
-        "t_train_end": t_train_end,
-        "t_val_end": t_val_end,
-        "t_train": t_train,
-        "t_val": t_val,
-        "t_test": t_test,
-    }
-
-
-class PeMSWindowDataset(Dataset):
-    """Memory-efficient PyTorch Dataset slicing (H, N, F) -> (N, P, 3) windows on the fly."""
+class TrafficWindowDataset(Dataset):
+    """Windowed spatio-temporal samples for forecasting and binary early-warning evaluation."""
 
     def __init__(
         self,
-        feats_scaled: np.ndarray,
-        targets_scaled: np.ndarray,
-        anchors: np.ndarray,
-        feature_indices: Sequence[int],
-        history_steps: int = 12,
-        horizon_steps: int = 12,
+        x_hist: np.ndarray,
+        y_fut_norm: np.ndarray,
+        y_fut_raw: np.ndarray,
+        y_win: np.ndarray,
+        h_curr: np.ndarray,
+        sample_times: np.ndarray,
     ) -> None:
-        self.feats = torch.from_numpy(
-            np.ascontiguousarray(feats_scaled[:, :, list(feature_indices)], dtype=np.float32)
-        )
-        self.targets = torch.from_numpy(np.ascontiguousarray(targets_scaled, dtype=np.float32))
-        self.anchors = anchors.astype(np.int64)
-        self.history_steps = int(history_steps)
-        self.horizon_steps = int(horizon_steps)
+        self.x_hist = torch.from_numpy(x_hist.astype(np.float32))
+        self.y_fut_norm = torch.from_numpy(y_fut_norm.astype(np.float32))
+        self.y_fut_raw = torch.from_numpy(y_fut_raw.astype(np.float32))
+        self.y_win = torch.from_numpy(y_win.astype(np.float32))
+        self.h_curr = torch.from_numpy(h_curr.astype(np.uint8))
+        self.sample_times = torch.from_numpy(sample_times.astype(np.int64))
 
     def __len__(self) -> int:
-        return len(self.anchors)
+        return int(self.x_hist.shape[0])
 
-    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, torch.Tensor]:
-        t = int(self.anchors[idx])
-        # x: (H, N, F), y: (N, P, 3)
-        x = self.feats[t - self.history_steps + 1 : t + 1]
-        y = self.targets[t + 1 : t + self.horizon_steps + 1].permute(1, 0, 2)
-        return x, y
+    def __getitem__(self, idx: int):
+        return (
+            self.x_hist[idx],
+            self.y_fut_norm[idx],
+            self.y_fut_raw[idx],
+            self.y_win[idx],
+            self.h_curr[idx],
+        )
+
+
+@dataclass
+class PreparedDataset:
+    dataset_name: str
+    num_nodes: int
+    thresholds: CongestionThresholds
+    d_min: int
+    scaler_mean: np.ndarray  # shape (3,)
+    scaler_std: np.ndarray   # shape (3,)
+    p_f: torch.Tensor
+    p_b: torch.Tensor
+    graph_meta: Dict[str, float]
+    train_ds: TrafficWindowDataset
+    val_ds: TrafficWindowDataset
+    test_ds: TrafficWindowDataset
+    h_sust_full: np.ndarray  # shape (T, N)
+    splits: Dict[str, Tuple[int, int]]
+
+
+def _build_windows(
+    feat_norm: np.ndarray,
+    raw_data: np.ndarray,
+    h_sust: np.ndarray,
+    t_start: int,
+    t_end: int,
+    hist_len: int = 12,
+    pred_len: int = 12,
+    windows: Tuple[int, int, int] = (3, 6, 12),
+) -> TrafficWindowDataset:
+    """
+    Create strictly non-overlapping split windows:
+    anchor t satisfies (t - hist_len + 1 >= t_start) and (t + pred_len < t_end).
+    """
+    anchors = np.arange(t_start + hist_len - 1, t_end - pred_len, dtype=np.int64)
+    n_samples = len(anchors)
+    N = raw_data.shape[1]
+
+    x_hist = np.empty((n_samples, hist_len, N, feat_norm.shape[-1]), dtype=np.float32)
+    y_fut_norm = np.empty((n_samples, pred_len, N, 3), dtype=np.float32)
+    y_fut_raw = np.empty((n_samples, pred_len, N, 3), dtype=np.float32)
+    y_win = np.empty((n_samples, N, len(windows)), dtype=np.float32)
+    h_curr = np.empty((n_samples, N), dtype=np.uint8)
+
+    for idx, t in enumerate(anchors):
+        x_hist[idx] = feat_norm[t - hist_len + 1 : t + 1]
+        y_fut_norm[idx] = feat_norm[t + 1 : t + 1 + pred_len, :, :3]
+        y_fut_raw[idx] = raw_data[t + 1 : t + 1 + pred_len, :, :3]
+        h_curr[idx] = h_sust[t]
+        for w_i, w_k in enumerate(windows):
+            y_win[idx, :, w_i] = h_sust[t + 1 : t + 1 + w_k].max(axis=0)
+
+    return TrafficWindowDataset(x_hist, y_fut_norm, y_fut_raw, y_win, h_curr, anchors)
+
+
+def prepare_pems_dataset(
+    dataset_name: str,
+    clean_dir: str | Path = "datasets/cleaned",
+    raw_dir: str | Path = "datasets/data",
+    hist_len: int = 12,
+    pred_len: int = 12,
+    train_ratio: float = 0.60,
+    val_ratio: float = 0.20,
+    mass_floor: float = 0.95,
+) -> PreparedDataset:
+    """
+    Load cleaned PeMS tensor, calibrate thresholds/D_min/scaler strictly on Train (60%),
+    and construct Train/Val/Test datasets with zero temporal leakage.
+    """
+    data_raw, edges_df = load_cleaned_pems(dataset_name, clean_dir=clean_dir, raw_dir=raw_dir)
+    T, N, _ = data_raw.shape
+
+    t_train_end = int(round(T * train_ratio))
+    t_val_end = int(round(T * (train_ratio + val_ratio)))
+    splits = {
+        "train": (0, t_train_end),
+        "val": (t_train_end, t_val_end),
+        "test": (t_val_end, T),
+    }
+
+    data_train = data_raw[:t_train_end]
+    thresholds = calibrate_congestion_thresholds(data_train)
+    h_raw_train = compute_raw_high_density(data_train, thresholds.v_hd, thresholds.o_sat)
+    pers_info = calibrate_persistence_duration(h_raw_train, mass_floor=mass_floor)
+    d_min = int(pers_info["D_min"])
+
+    h_raw_full = compute_raw_high_density(data_raw, thresholds.v_hd, thresholds.o_sat)
+    h_sust_full = filter_sustained_events(h_raw_full, d_min=d_min)
+
+    scaler_mean = data_train.mean(axis=(0, 1)).astype(np.float32)
+    scaler_std = np.maximum(data_train.std(axis=(0, 1)), 1e-6).astype(np.float32)
+    raw_norm = (data_raw - scaler_mean[None, None, :]) / scaler_std[None, None, :]
+
+    start_dow = DATASET_START_DOW.get(dataset_name, 0)
+    time_feat = extract_time_features(T, N, start_dow=start_dow)
+    feat_norm = np.concatenate([raw_norm, time_feat], axis=-1).astype(np.float32)
+
+    p_f, p_b, graph_meta = build_diffusion_matrices(edges_df, num_nodes=N)
+
+    train_ds = _build_windows(feat_norm, data_raw, h_sust_full, 0, t_train_end, hist_len, pred_len)
+    val_ds = _build_windows(feat_norm, data_raw, h_sust_full, t_train_end, t_val_end, hist_len, pred_len)
+    test_ds = _build_windows(feat_norm, data_raw, h_sust_full, t_val_end, T, hist_len, pred_len)
+
+    return PreparedDataset(
+        dataset_name=dataset_name,
+        num_nodes=N,
+        thresholds=thresholds,
+        d_min=d_min,
+        scaler_mean=scaler_mean,
+        scaler_std=scaler_std,
+        p_f=p_f,
+        p_b=p_b,
+        graph_meta=graph_meta,
+        train_ds=train_ds,
+        val_ds=val_ds,
+        test_ds=test_ds,
+        h_sust_full=h_sust_full,
+        splits=splits,
+    )

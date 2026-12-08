@@ -1,0 +1,696 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage[scaled=0.92]{helvet}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{xcolor}
+\usepackage{colortbl}
+
+% ==============================================================================
+% EXACT TEMPLATE.PDF COLOR PALETTE & TYPOGRAPHY
+% ==============================================================================
+\definecolor{NavyDark}{HTML}{0E2440}
+\definecolor{RedSub}{HTML}{E00000}
+\definecolor{BoxBlue}{HTML}{4A77A8}
+\definecolor{CardBg}{HTML}{F5F7FA}
+\definecolor{RuleGray}{HTML}{CBD5E1}
+\definecolor{InkDark}{HTML}{111827}
+\definecolor{MutedText}{HTML}{4B5563}
+\definecolor{RowHi}{HTML}{EFF6FF}
+
+\usetheme{default}
+\setbeamertemplate{navigation symbols}{}
+\setbeamersize{text margin left=0.75cm, text margin right=0.75cm}
+
+\renewcommand{\familydefault}{\sfdefault}
+\setbeamercolor{normal text}{fg=InkDark, bg=white}
+\setbeamercolor{structure}{fg=NavyDark}
+\setbeamercolor{frametitle}{fg=NavyDark}
+\setbeamercolor{itemize item}{fg=InkDark}
+\setbeamerfont{frametitle}{family=\rmfamily, series=\bfseries, size=\Large}
+
+\setbeamertemplate{frametitle}{%
+  \vspace*{0.18cm}%
+  \begin{centering}%
+    \usebeamerfont{frametitle}\usebeamercolor[fg]{frametitle}\insertframetitle\par%
+  \end{centering}%
+  \vspace*{0.02cm}%
+}
+
+\setbeamertemplate{footline}{%
+  \ifnum\value{framenumber}>1%
+    \begin{beamercolorbox}[wd=\paperwidth,ht=0.52cm,dp=0.10cm,leftskip=0.35cm,rightskip=0.35cm]{}%
+      \begin{tikzpicture}[remember picture,overlay]
+        \fill[NavyDark] (current page.south west) rectangle ([yshift=0.58cm]current page.south east);
+        \node[anchor=west, text=white, font=\rmfamily\small] at ([xshift=0.35cm, yshift=0.29cm]current page.south west) {Data Visualization};
+        \node[anchor=east, text=white, font=\rmfamily\small] at ([xshift=-1.45cm, yshift=0.29cm]current page.south east) {Nguyen Trong Dai};
+        \node[anchor=east, text=white, font=\rmfamily\small] at ([xshift=-0.35cm, yshift=0.29cm]current page.south east) {\insertframenumber};
+      \end{tikzpicture}%
+    \end{beamercolorbox}%
+  \fi%
+}
+
+\newcommand{\redlabel}[1]{%
+  \vspace*{-0.10cm}%
+  {\sffamily\color{RedSub}\fontsize{13}{14.5}\selectfont #1}\par%
+  \vspace*{0.08cm}%
+}
+
+\newcommand{\calloutbox}[1]{%
+  \begin{tikzpicture}
+    \node[draw=BoxBlue, line width=0.9pt, fill=white, text width=0.94\textwidth, inner sep=5.5pt, align=center, font=\sffamily\footnotesize] {#1};
+  \end{tikzpicture}%
+}
+
+\newcommand{\slidecite}[1]{%
+  \vspace*{0.02cm}%
+  \begin{flushright}%
+    {\sffamily\tiny\color{MutedText}\emph{Ref: #1}}%
+  \end{flushright}%
+}
+
+\setbeamertemplate{itemize item}{\raisebox{0.05ex}{\footnotesize$\bullet$}}
+
+\tikzset{
+  archbox/.style={rectangle, rounded corners=3pt, draw=#1, fill=#1!10!white, line width=0.95pt,
+                  align=center, font=\sffamily\footnotesize, inner sep=6pt, minimum height=1.35cm},
+  varchbox/.style={rectangle, rounded corners=4pt, draw=#1, fill=#1!6!white, line width=1.0pt,
+                   align=center, font=\footnotesize, inner sep=5pt},
+  mcard/.style={rectangle, rounded corners=4pt, draw=#1, fill=#1!5!white, line width=0.95pt, minimum width=8.2cm, minimum height=2.45cm},
+  mblk/.style={rectangle, rounded corners=2.5pt, draw=#1, fill=white, line width=0.75pt, font=\scriptsize, align=center, inner sep=3.2pt, minimum height=0.68cm},
+  archarrow/.style={-{Latex[length=2.2mm,width=1.6mm]}, line width=1.0pt, draw=InkDark!75}
+}
+
+\begin{document}
+
+% ==============================================================================
+% SLIDE 1: TITLE SLIDE
+% ==============================================================================
+\begin{frame}[plain]
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[NavyDark] (current page.north west) rectangle ([yshift=-2.25cm]current page.north east);
+    \node[anchor=center, inner sep=0pt] at ([xshift=1.45cm, yshift=-1.12cm]current page.north west)
+      {\includegraphics[height=1.55cm]{assets/neu_logo.png}};
+    \node[anchor=center, inner sep=0pt] at ([yshift=-1.12cm]current page.north)
+      {\includegraphics[height=1.76cm]{assets/fda_logo.png}};
+    \node[anchor=center, inner sep=0pt] at ([xshift=-1.45cm, yshift=-1.12cm]current page.north east)
+      {\includegraphics[height=1.50cm]{assets/nct_logo.png}};
+  \end{tikzpicture}
+
+  \vspace*{1.95cm}
+  \begin{center}
+    {\rmfamily\bfseries\color{NavyDark}\fontsize{15.5}{20}\selectfont
+      Asymmetric Quantile Spatio-Temporal Graph Forecasting\\[0.08cm]
+      for Freeway High-Density Early Warning\par}
+
+    \vspace*{0.34cm}
+    {\rmfamily\bfseries\itshape\color{InkDark}\large
+      Faculty of DS \& AI\\[0.03cm]
+      Spring semester, 2026\par}
+
+    \vspace*{0.18cm}
+    {\rmfamily\color{InkDark}\normalsize
+      Nguyen Trong Dai --- ID: 11247268, Class: A166A\par}
+
+    \vspace*{0.32cm}
+    \begin{tikzpicture}
+      \draw[NavyDark, line width=1.1pt] (0,0) -- (11.2,0);
+      \fill[NavyDark] (0,0) circle (2.2pt);
+      \fill[NavyDark] (11.2,0) circle (2.2pt);
+    \end{tikzpicture}
+
+    \vspace*{0.26cm}
+    {\sffamily\bfseries\color{NavyDark}\large Data Visualization}\\[0.03cm]
+    {\sffamily\color{MutedText}\footnotesize National Economics University --- Final Research Project}
+  \end{center}
+\end{frame}
+
+% ==============================================================================
+% SLIDE 2: AGENDA
+% ==============================================================================
+\begin{frame}{Agenda}
+  \vspace*{0.18cm}
+  \begin{itemize}
+    \setlength\itemsep{0.20cm}
+    \item {\sffamily\large\bfseries 1. Problem Statement \& Research Questions}
+    \item {\sffamily\large\bfseries 2. Dataset Audit \& Chen-2003 Cleaning}
+    \item {\sffamily\large\bfseries 3. RQ1: Self-Calibrated Sustained High-Density Formula}
+    \item {\sffamily\large\bfseries 4. RQ2: Problem Formulation, Pinball Loss \& Architecture}
+    \item {\sffamily\large\bfseries 5. PeMS08 6-Model Benchmark \& Cross-Map Validation (PeMS04)}
+    \item {\sffamily\large\bfseries 6. Conclusion, Limitations \& Key References}
+  \end{itemize}
+\end{frame}
+
+% ==============================================================================
+% SLIDE 3: PROBLEM STATEMENT & RESEARCH QUESTIONS
+% ==============================================================================
+\begin{frame}{Problem Statement \& Research Questions}
+  \redlabel{Motivation}
+  \vspace*{0.10cm}
+  \begin{columns}[T,totalwidth=\textwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{tikzpicture}
+        \node[draw=RuleGray, fill=CardBg, line width=0.8pt, text width=0.89\linewidth, inner sep=9pt, align=left, font=\sffamily\footnotesize] {
+          {\bfseries\color{NavyDark}\small Two Core Research Gaps}\par\vspace{0.18cm}
+          \textbf{1. Non-transferable thresholds:} Traffic flow is non-monotonic under \emph{Capacity Drop} [Lorenz \& Elefteriadou, 2001; Brilon \& Zurlinden, 2003]; fixed occupancy cutoffs fail across cities [Kidando et al., 2019].\par\vspace{0.18cm}
+          \textbf{2. Regression vs.\ classification dilemma:} Symmetric $L_1/L_2$ forecasters [Kumar \& Raubal, 2021] smooth breakdown tails (missing 74\%--91\% of onsets), while direct binary classifiers [Ma et al., 2015; Filipovska \& Mahmassani, 2020] discard physical $(\hat{v}, \hat{o})$ trajectories and lock cutoffs to city priors.
+        };
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{tikzpicture}
+        \node[draw=BoxBlue, fill=white, line width=1.0pt, text width=0.89\linewidth, inner sep=9pt, align=left, font=\sffamily\footnotesize] {
+          {\bfseries\color{NavyDark}\small Two Research Questions}\par\vspace{0.18cm}
+          \textbf{\color{RedSub}RQ1:} How can a self-calibrated formula define sustained high-density traffic states that adapt across independent freeway networks?\par\vspace{0.22cm}
+          \textbf{\color{RedSub}RQ2:} Does asymmetric quantile graph forecasting with self-calibrated thresholding improve early warning and cross-city transfer?
+        };
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ==============================================================================
+% SLIDE 4: DATASET AUDIT & CLEANING PROTOCOL
+% ==============================================================================
+\begin{frame}{Dataset Audit \& Cleaning Protocol}
+  \redlabel{Selecting PeMS08 \& PeMS04 (5-min Loop Detectors) [Chen et al., 2001]}
+  \vspace*{0.04cm}
+  \begin{center}
+    \setlength{\tabcolsep}{6pt}
+    \renewcommand{\arraystretch}{1.24}
+    \resizebox{\textwidth}{!}{%
+      \begin{tabular}{lcccccl}
+        \toprule
+        \textbf{Dataset} & \textbf{Stations ($N$)} & \textbf{Unique Edges ($E$)} & \textbf{Days} & \textbf{Channels ($C$)} & \textbf{Zero Rate ($\le 0$)} & \textbf{Assigned Role} \\
+        \midrule
+        PeMS03 & 358 & 547 (raw) & 91 & 1 (Flow only) & 0.672\% & Excluded (missing Speed \& Occ) \\
+        PeMS07 & 883 & 866 (raw) & 98 & 1 (Flow only) & 0.452\% & Excluded (missing Speed \& Occ) \\
+        \rowcolor{RowHi}
+        \textbf{PeMS08} & \textbf{170} & \textbf{277} & \textbf{62} & \textbf{3 (Flow, Occ, Spd)} & \textbf{0.348\%} & \textbf{Primary Study (Dense Graph)} \\
+        \rowcolor{RowHi}
+        \textbf{PeMS04} & \textbf{307} & \textbf{340 (raw)} & \textbf{59} & \textbf{3 (Flow, Occ, Spd)} & \textbf{1.592\%} & \textbf{Independent Cross-Map Validation} \\
+        \bottomrule
+      \end{tabular}%
+    }
+  \end{center}
+  \vspace*{0.16cm}
+  \begin{center}
+    \calloutbox{
+      \textbf{Chen et al. (2001; 2003) Protocol:} Four daily diagnostics ($S_1$--$S_4$) + $R^2$-weighted neighbor-pair regression ($K=5$) $\to$ \textbf{0 remaining faults}; chronological \textbf{60\% / 20\% / 20\%} split (0\% leakage).
+    }
+  \end{center}
+\end{frame}
+
+% ==============================================================================
+% DATA CLEANING VERIFICATION: BEFORE VS AFTER
+% ==============================================================================
+\begin{frame}{Data Cleaning Verification: Before vs.\ After}
+  \redlabel{Neighbor-Pair Regression Imputation (PeMS08 \& PeMS04)}
+  \begin{center}
+    \includegraphics[width=0.82\textwidth, height=0.49\textheight, keepaspectratio]{../../outputs/figures/nb02_before_after_verification.png}
+  \end{center}
+  \vspace*{0.02cm}
+  \begin{center}
+    \calloutbox{Restores 33.3h zero-dropouts (PeMS08 N30) and 29.5h constant freezes (PeMS04 N185) while preserving network distributions.}
+  \end{center}
+  \slidecite{Neighbor-pair regression imputation: Chen et al.\ (2003)}
+\end{frame}
+
+% ==============================================================================
+% EXPLORATORY DATA ANALYSIS: DISTRIBUTIONS & DIURNAL CYCLES
+% ==============================================================================
+\begin{frame}{Exploratory Data Analysis: Distributions \& Diurnal Cycles}
+  \redlabel{Motivating Cyclical STID Time-of-Day \& Day-of-Week Encodings}
+  \begin{center}
+    \includegraphics[width=0.82\textwidth, height=0.49\textheight, keepaspectratio]{../../outputs/figures/nb03_eda_and_cycles.png}
+  \end{center}
+  \vspace*{0.02cm}
+  \begin{center}
+    \calloutbox{Weekday AM/PM rush-hour Speed drops and Occupancy spikes motivate cyclical \texttt{tod/dow} \texttt{STID} channels [Shao et al., 2022].}
+  \end{center}
+  \slidecite{PeMS loop detectors: Chen et al.\ (2001); Cyclical STID encodings: Shao et al.\ (2022)}
+\end{frame}
+
+% ==============================================================================
+% SLIDE 5: RQ1 FUNDAMENTAL THRESHOLDS
+% ==============================================================================
+\begin{frame}{RQ1: Self-Calibrated Sustained High-Density Formula}
+  \redlabel{Fundamental Diagram Thresholds (Train 60\%)}
+  \begin{center}
+    \includegraphics[width=0.78\textwidth, height=0.44\textheight, keepaspectratio]{../figures/fig01_fundamental_thresholds.png}
+  \end{center}
+  \vspace*{0.04cm}
+  \begin{center}
+    \calloutbox{
+      $v_{\mathrm{hd}} = 0.60\,\mathrm{median}(v \mid o < 0.05)$ [FHWA, 2017] \quad\&\quad $o_{\mathrm{sat}} = \min\{o \le o_{\mathrm{crit}} : \tilde{Q}(o) \ge 0.90\,\tilde{Q}_{\max}\}$\\[0.04cm]
+      \textbf{PeMS08:} $v_{\mathrm{hd}} = 40.26$ mph,\; $o_{\mathrm{sat}} = 0.1425$ \quad|\quad \textbf{PeMS04:} $v_{\mathrm{hd}} = 40.32$ mph,\; $o_{\mathrm{sat}} = 0.0975$ [Kidando et al., 2019]
+    }
+  \end{center}
+  \slidecite{FHWA (2017); Capacity Drop: Brilon \& Zurlinden (2003); Cross-city thresholds: Kidando et al.\ (2019)}
+\end{frame}
+
+% ==============================================================================
+% SLIDE 6: RQ1 CONDITION APPLIED & PERSISTENCE RULE
+% ==============================================================================
+\begin{frame}{RQ1: Self-Calibrated Sustained High-Density Formula}
+  \redlabel{Physical Verification (N22) \& 95\% Mass-Preserving Persistence}
+  \begin{center}
+    \includegraphics[width=0.80\textwidth, height=0.39\textheight, keepaspectratio]{../../outputs/figures/nb03_n22_formula_check.png}
+  \end{center}
+  \vspace*{0.02cm}
+  \begin{center}
+    \calloutbox{
+      $D_{\min} = \max\Big\{d \in \mathbb{N}^+ : \dfrac{\sum_{L(e)\ge d} L(e)}{\sum_{e \in \mathcal{E}_{\mathrm{tr}}} L(e)} \ge 0.95\Big\}$ $\;\to\;$ $D_{\min}=2$ (\textbf{10m}, 96.09\% mass) on PeMS08; $D_{\min}=3$ (\textbf{15m}, 95.87\% mass) on PeMS04. Single-channel dips (orange) are excluded; Jaccard overlap stays \textbf{80\%--99\%}.
+    }
+  \end{center}
+  \slidecite{Classical persistence \& incident algorithms: Payne \& Tignor (1978); Persaud \& Hall (1989)}
+\end{frame}
+
+
+% ==============================================================================
+% SLIDE 7: RQ2 PROBLEM FORMULATION & ASYMMETRIC PINBALL LOSS
+% ==============================================================================
+\begin{frame}{RQ2: Problem Formulation \& Asymmetric Pinball Loss}
+  \redlabel{Forecast-then-Threshold Paradigm \& Asymmetric Loss Function}
+  \vspace*{0.08cm}
+  \begin{columns}[T,totalwidth=\textwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{tikzpicture}
+        \node[draw=BoxBlue, fill=white, line width=0.95pt, text width=0.89\linewidth, inner sep=8.5pt, align=left, font=\sffamily\footnotesize] {
+          {\bfseries\color{NavyDark}\small 1. Forecast-then-Threshold Formulation}\par\vspace{0.14cm}
+          Instead of black-box binary classification, models forecast physical trajectories $(\hat{v}, \hat{o})$ over $s \in \{1,\dots,12\}$ steps using inductive 2-way graph diffusion $(\mathbf{P}_f, \mathbf{P}_b)$ [Li et al., 2018] and cyclical \texttt{STID} [Shao et al., 2022].\par\vspace{0.14cm}
+          Self-calibrated $(v_{\mathrm{hd}}, o_{\mathrm{sat}})$ are learned \emph{only} on Train (60\%) and applied directly at Test/Val and Zero-Shot PeMS04 without post-hoc shifting:
+          \[
+            \begin{aligned}
+              A_i^{(W)}(t) &= \mathbb{I}\!\big[\exists\, s \le W :\\[-2pt]
+              &\quad \hat{v}_i(t{+}s){<}v_{\mathrm{hd}} \land \hat{o}_i(t{+}s){\ge}o_{\mathrm{sat}}\big]
+            \end{aligned}
+          \]
+        };
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{tikzpicture}
+        \node[draw=RuleGray, fill=CardBg, line width=0.95pt, text width=0.89\linewidth, inner sep=8.5pt, align=left, font=\sffamily\footnotesize] {
+          {\bfseries\color{NavyDark}\small 2. Multivariate Asymmetric Pinball Loss}\par\vspace{0.14cm}
+          Symmetric $L_1$ predicts conditional medians that miss tail breakdowns. We minimize Pinball loss [Koenker \& Bassett, 1978; Qian et al., 2023]:
+          {\small\[
+            \begin{aligned}
+              \mathcal{L}_{\mathrm{Pin}}(y, \hat{y}) &= \tfrac{1}{3}\!\sum_{c} \max\!\big(q_c\Delta_c,\, (q_c{-}1)\Delta_c\big),\\[-2pt]
+              &\qquad \Delta_c = y_c - \hat{y}_c
+            \end{aligned}
+          \]}
+          over $c \in \{\mathrm{Flow}, \mathrm{Occ}, \mathrm{Spd}\}$ with $(q_{\mathrm{Flow}}, q_{\mathrm{Occ}}, q_{\mathrm{Spd}}) = (\mathbf{0.50, 0.90, 0.10})$---a 10\% one-sided tail risk bound ($P_{10}$ speed, $P_{90}$ occupancy).
+        };
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+
+% ==============================================================================
+% SLIDE 8: RQ2 ARCHITECTURE & 6-MODEL MATRIX
+% ==============================================================================
+\begin{frame}{RQ2: Asymmetric Pinball Graph Forecasting}
+  \redlabel{Strictly Inductive Architecture \& 6-Model Single-Factor Ablation}
+  \vspace*{0.02cm}
+  \begin{center}
+    \resizebox{0.96\textwidth}{!}{%
+      \begin{tikzpicture}
+        % 1. Input Window + Mini Directed Graph & Wave
+        \node[varchbox=gray!80!black, minimum width=3.1cm, minimum height=3.1cm] (in) at (0,0) {};
+        \node[anchor=north, font=\footnotesize\bfseries, text=NavyDark] at ([yshift=-3pt]in.north) {1. Input \& Graph};
+        \begin{scope}[shift={(0,0.32)}]
+            \node[circle, draw=black!70, fill=white, inner sep=1.6pt] (n1) at (-0.85,0) {};
+            \node[circle, draw=black!70, fill=blue!20, inner sep=1.8pt] (n2) at (0,0) {};
+            \node[circle, draw=black!70, fill=white, inner sep=1.6pt] (n3) at (0.85,0) {};
+            \draw[-{Latex[length=1.4mm]}, blue!75!black, thick] (n1) to[bend left=28] node[above=-1pt, font=\tiny] {$\mathbf{P}_f$} (n2);
+            \draw[-{Latex[length=1.4mm]}, blue!75!black, thick] (n2) to[bend left=28] (n3);
+            \draw[-{Latex[length=1.4mm]}, red!75!black, thick] (n3) to[bend left=28] node[below=-1pt, font=\tiny] {$\mathbf{P}_b$} (n2);
+            \draw[-{Latex[length=1.4mm]}, red!75!black, thick] (n2) to[bend left=28] (n1);
+        \end{scope}
+        \begin{scope}[shift={(-1.05,-0.65)}]
+            \draw[black!55, line width=0.7pt] plot[smooth] coordinates {(0,0.12) (0.3,0.22) (0.6,0.18) (0.9,0.28) (1.2,0.06) (1.5,-0.06) (1.8,-0.02) (2.1,-0.10)};
+            \draw[teal!70!black, line width=0.7pt] plot[smooth] coordinates {(0,-0.08) (0.3,-0.06) (0.6,-0.02) (0.9,-0.05) (1.2,0.14) (1.5,0.24) (1.8,0.20) (2.1,0.26)};
+        \end{scope}
+        \node[anchor=south, font=\scriptsize, align=center] at ([yshift=3pt]in.south) {\texttt{Base (7)} $[B,12,N,7]$};
+
+        % 2a. Neural Graph: BiDiff-GRU
+        \node[varchbox=blue!70!black, minimum width=4.0cm, minimum height=1.80cm] (nn) at (4.45, 1.05) {};
+        \node[anchor=north, font=\footnotesize\bfseries, text=blue!70!black] at ([yshift=-2pt]nn.north) {2a. Neural: \texttt{BiDiff-GRU}};
+        \begin{scope}[shift={(3.25, 1.06)}]
+            \draw[blue!70!black, fill=blue!12, rounded corners=2pt] (-0.42,-0.20) rectangle (0.42,0.20);
+            \node[font=\tiny\bfseries] at (0,0) {GRU};
+            \draw[-{Latex[length=1.2mm]}, blue!70!black, thick] (0.28,0.20) arc (-20:200:0.20);
+        \end{scope}
+        \begin{scope}[shift={(5.05, 1.10)}]
+            \node[circle, fill=blue!75!black, inner sep=1.8pt] (c0) at (0,0) {};
+            \node[circle, fill=blue!35, inner sep=1.4pt] (cl) at (-0.55,0) {};
+            \node[circle, fill=red!40, inner sep=1.4pt] (cr) at (0.55,0) {};
+            \draw[-{Latex[length=1.2mm]}, blue!70!black] (cl) -- (c0);
+            \draw[-{Latex[length=1.2mm]}, red!70!black] (cr) -- (c0);
+            \node[font=\tiny] at (0,-0.26) {$[h,\mathbf{P}_f h,\mathbf{P}_b h]$};
+        \end{scope}
+        \node[anchor=south, font=\scriptsize] at ([yshift=2pt]nn.south) {$26.5\text{K}$ params (vs.\ \texttt{GRU-Only})};
+
+        % 2b. Industry Tabular: GBDT-2Way
+        \node[varchbox=teal!75!black, minimum width=4.0cm, minimum height=1.88cm] (gbdt) at (4.45, -1.10) {};
+        \node[anchor=north, font=\footnotesize\bfseries, text=teal!75!black] at ([yshift=-2pt]gbdt.north) {2b. Tabular: \texttt{GBDT-2Way}};
+        \begin{scope}[shift={(3.35, -0.96)}]
+            \node[circle, draw=teal!75!black, fill=teal!15, inner sep=1.5pt] (r) at (0,0.24) {};
+            \node[circle, draw=teal!75!black, fill=white, inner sep=1.3pt] (l1) at (-0.38,-0.04) {};
+            \node[circle, draw=teal!75!black, fill=white, inner sep=1.3pt] (r1) at (0.38,-0.04) {};
+            \node[rectangle, fill=teal!70!black, inner sep=1.5pt] (lf1) at (-0.56,-0.30) {};
+            \node[rectangle, fill=orange!80!black, inner sep=1.5pt] (lf2) at (-0.20,-0.30) {};
+            \node[rectangle, fill=teal!70!black, inner sep=1.5pt] (lf3) at (0.20,-0.30) {};
+            \node[rectangle, fill=red!70!black, inner sep=1.5pt] (lf4) at (0.56,-0.30) {};
+            \draw[teal!75!black] (r)--(l1) (r)--(r1) (l1)--(lf1) (l1)--(lf2) (r1)--(lf3) (r1)--(lf4);
+        \end{scope}
+        \node[font=\tiny, align=left] at (5.18,-1.06) {37 Lags:\\[1pt]Self $+\mathbf{P}_f\mathbf{X}$\\[1pt]$+\mathbf{P}_b\mathbf{X}+\text{STID}$};
+        \node[anchor=south, font=\scriptsize] at ([yshift=2pt]gbdt.south) {24 \texttt{HistGradientBoosting} Trees};
+
+        % 3. Asymmetric Pinball Loss
+        \node[varchbox=orange!85!black, minimum width=3.1cm, minimum height=3.1cm] (loss) at (8.75, 0) {};
+        \node[anchor=north, font=\footnotesize\bfseries, text=orange!85!black] at ([yshift=-3pt]loss.north) {3. Asymmetric Pinball};
+        \begin{scope}[shift={(8.75, -0.08)}]
+            \draw[->, black!45, thin] (-1.15,-0.55) -- (1.15,-0.55);
+            \draw[->, black!45, thin] (0,-0.62) -- (0,0.72);
+            \draw[red!80!black, line width=1.15pt] (-1.05,-0.32) -- (0,-0.55) -- (0.85,0.62);
+            \draw[blue!75!black, line width=1.15pt] (-0.85,0.62) -- (0,-0.55) -- (1.05,-0.32);
+            \node[font=\tiny\bfseries, text=red!80!black] at (0.68,0.72) {$q_o{=}0.90$};
+            \node[font=\tiny\bfseries, text=blue!75!black] at (-0.68,0.72) {$q_v{=}0.10$};
+        \end{scope}
+        \node[anchor=south, font=\scriptsize, align=center] at ([yshift=3pt]loss.south) {Tail Risk $P_{10}/P_{90}$\\[-1pt](vs.\ $L_1$ Median)};
+
+        % 4. RQ1 Thresholding
+        \node[varchbox=red!75!black, minimum width=3.1cm, minimum height=3.1cm] (thresh) at (12.45, 0) {};
+        \node[anchor=north, font=\footnotesize\bfseries, text=red!75!black] at ([yshift=-3pt]thresh.north) {4. RQ1 Thresholding};
+        \begin{scope}[shift={(12.45, -0.08)}]
+            \fill[red!18] (0.02,-0.55) rectangle (1.10,0.02);
+            \draw[->, black!60, thin] (-1.10,-0.55) -- (1.15,-0.55) node[right=-2pt, font=\tiny] {$o$};
+            \draw[->, black!60, thin] (-1.10,-0.55) -- (-1.10,0.72) node[above=-2pt, font=\tiny] {$v$};
+            \draw[black!85, line width=1.05pt] plot[smooth] coordinates {(-1.05,0.58) (-0.55,0.52) (-0.15,0.32) (0.25,-0.08) (0.75,-0.34) (1.08,-0.42)};
+            \draw[red!80!black, dashed, line width=0.9pt] (-1.10,0.02) -- (1.10,0.02);
+            \draw[blue!75!black, dash pattern=on 2pt off 1.5pt, line width=0.9pt] (0.02,-0.55) -- (0.02,0.65);
+            \node[font=\tiny\bfseries, text=red!80!black] at (0.58,-0.25) {HD};
+        \end{scope}
+        \node[anchor=south, font=\scriptsize, align=center] at ([yshift=3pt]thresh.south) {$\hat{v}<v_{\mathrm{hd}}\land \hat{o}\ge o_{\mathrm{sat}}$\\[-1pt](No Post-Hoc Shift)};
+
+        % 5. Early Alert
+        \node[varchbox=green!60!black, minimum width=2.8cm, minimum height=3.1cm] (out) at (15.95, 0) {};
+        \node[anchor=north, font=\footnotesize\bfseries, text=green!55!black] at ([yshift=-3pt]out.north) {5. Early Alert};
+        \begin{scope}[shift={(15.95, -0.05)}]
+            \fill[green!12] (-0.75,-0.45) rectangle (0.30,0.45);
+            \fill[red!10] (0.30,-0.45) rectangle (0.95,0.45);
+            \draw[red!75!black, dashed, line width=0.9pt] (0.30,-0.48) -- (0.30,0.50) node[above=-2pt, font=\tiny] {$t{=}0$};
+            \foreach \x in {-0.62,-0.36,-0.10,0.16,0.46,0.72} {
+                \fill[blue!75!black] (\x, 0.16) rectangle (\x+0.14, 0.30);
+            }
+            \foreach \x in {-0.10,0.16,0.46,0.72} {
+                \fill[red!75!black] (\x, -0.10) rectangle (\x+0.14, 0.04);
+            }
+            \foreach \x in {0.46,0.72} {
+                \fill[cyan!60!gray] (\x, -0.36) rectangle (\x+0.14, -0.22);
+            }
+        \end{scope}
+        \node[anchor=south, font=\scriptsize, align=center] at ([yshift=3pt]out.south) {$15 / 30 / 60$ min\\[-1pt]$+\,0$-Epoch Zero-Shot};
+
+        \draw[archarrow] (in.east) -- (nn.west);
+        \draw[archarrow] (in.east) -- (gbdt.west);
+        \draw[archarrow] (nn.east) -- (loss.west);
+        \draw[archarrow] (gbdt.east) -- (loss.west);
+        \draw[archarrow] (loss.east) -- (thresh.west);
+        \draw[archarrow] (thresh.east) -- (out.west);
+      \end{tikzpicture}%
+    }
+  \end{center}
+  \vspace*{0.10cm}
+  \begin{center}
+    \calloutbox{
+      \textbf{6-Model Matrix ($\text{SEED}=42$):} \texttt{Persistence} + \texttt{GRU-Only (Pinball)} + \texttt{BiDiff-GRU (L1 vs.\ Pinball)} + \texttt{GBDT-2Way (L1 vs.\ Pinball)} [Li et al., 2018; Koenker \& Bassett, 1978; Shao et al., 2022].
+    }
+  \end{center}
+\end{frame}
+
+% ==============================================================================
+% SLIDE 11: EVALUATED MODEL ARCHITECTURES (6-MODEL SUITE)
+% ==============================================================================
+\begin{frame}{RQ2: Evaluated Model Architectures (6-Model Suite)}
+  \redlabel{Internal Block Diagrams of All 4 Strictly Inductive Model Families}
+  \vspace*{0.02cm}
+  \begin{center}
+    \resizebox{0.97\textwidth}{!}{%
+      \begin{tikzpicture}[
+        arr/.style={-{Latex[length=1.6mm,width=1.2mm]}, line width=0.8pt, draw=InkDark!75}
+      ]
+        % 1. TOP-LEFT: Persistence (0 params)
+        \node[mcard=gray!75!black] (c1) at (0, 1.42) {};
+        \node[anchor=north west, font=\scriptsize\bfseries, text=InkDark] at ([xshift=6pt,yshift=-3pt]c1.north west) {1. \texttt{Persistence} (Reactive Baseline, 0 params)};
+        \node[mblk=gray!75!black] (p_in) at (-2.35, 1.38) {Current State\\$H_i(t)\in\{0,1\}$};
+        \node[mblk=gray!75!black] (p_cp) at (0.00, 1.38) {Identity Copy\\(No Forecast)};
+        \node[mblk=gray!75!black, fill=gray!12] (p_out) at (2.45, 1.38) {Alert $A_i^{(W)}(t){=}H_i(t)$\\(\texttt{Episode DR} $=0\%$)};
+        \draw[arr] (p_in) -- (p_cp);
+        \draw[arr] (p_cp) -- (p_out);
+        \node[anchor=south, font=\tiny, text=MutedText] at ([yshift=3pt]c1.south) {Triggers only \emph{after} local congestion has already started ($t \ge t_0$)};
+
+        % 2. TOP-RIGHT: GRU-Only (12,420 params, Pinball)
+        \node[mcard=cyan!65!black] (c2) at (8.75, 1.42) {};
+        \node[anchor=north west, font=\scriptsize\bfseries, text=cyan!55!black] at ([xshift=6pt,yshift=-3pt]c2.north west) {2. \texttt{GRU-Only} (Temporal Baseline, 12.4K params, Pinball)};
+        \node[mblk=cyan!65!black] (g_in) at (5.75, 1.38) {\texttt{Base (7)}\\$[B,12,N,7]$};
+        \node[mblk=cyan!65!black, fill=cyan!10] (g_enc) at (7.80, 1.38) {1-Layer GRU\\($d{=}48$){+}LN};
+        \node[mblk=cyan!65!black] (g_mlp) at (10.00, 1.38) {MLP Head\\$48{\to}48{\to}36$};
+        \node[mblk=cyan!65!black, fill=cyan!10] (g_out) at (12.00, 1.38) {$\hat{Y}$ $+x_t$\\$[B,12,N,3]$};
+        \draw[arr] (g_in) -- (g_enc);
+        \draw[arr] (g_enc) -- (g_mlp);
+        \draw[arr] (g_mlp) -- (g_out);
+        \node[anchor=south, font=\tiny, text=MutedText] at ([yshift=3pt]c2.south) {Shared weights across all nodes $N$; \textbf{no spatial graph diffusion} (pure temporal ablation)};
+
+        % 3. BOTTOM-LEFT: BiDiff-GRU (26,532 params, L1 vs. Pinball)
+        \node[mcard=blue!70!black] (c3) at (0, -1.42) {};
+        \node[anchor=north west, font=\scriptsize\bfseries, text=blue!70!black] at ([xshift=6pt,yshift=-3pt]c3.north west) {3. \texttt{BiDiff-GRU} (2-Way Graph, 26.5K params, L1 vs.\ Pinball)};
+        \node[mblk=blue!70!black] (b_in) at (-3.15, -1.45) {\texttt{Base (7)}\\$[B,12,N,7]$};
+        \node[mblk=blue!70!black] (b_enc) at (-1.40, -1.45) {GRU($48$)\\{+}LN};
+        \node[mblk=blue!70!black, fill=blue!12] (b_diff) at (0.70, -1.45) {$2{\times}$ BiDiff Layers\\$[h,\mathbf{P}_f h,\mathbf{P}_b h]{+}h$};
+        \node[mblk=blue!70!black] (b_head) at (2.85, -1.45) {MLP{+}$x_t$\\$[B,12,N,3]$};
+        \draw[arr] (b_in) -- (b_enc);
+        \draw[arr] (b_enc) -- (b_diff);
+        \draw[arr] (b_diff) -- (b_head);
+        \node[anchor=south, font=\tiny, text=MutedText] at ([yshift=3pt]c3.south) {Identical GRU + residual $(\mathbf{P}_f,\mathbf{P}_b)$; swappable \texttt{set\_graph()} for 0-epoch transfer};
+
+        % 4. BOTTOM-RIGHT: GBDT-2Way (24 Trees, L1 vs. Pinball)
+        \node[mcard=teal!75!black] (c4) at (8.75, -1.42) {};
+        \node[anchor=north west, font=\scriptsize\bfseries, text=teal!65!black] at ([xshift=6pt,yshift=-3pt]c4.north west) {4. \texttt{GBDT-2Way} (2-Way Tabular, 24 Trees, L1 vs.\ Pinball)};
+        \node[mblk=teal!75!black] (t_in) at (6.05, -1.45) {37 Inductive Lags\\Self(15)+$\mathbf{P}_f\mathbf{X}$(9)\\+$\mathbf{P}_b\mathbf{X}$(9)+\texttt{STID}(4)};
+        \node[mblk=teal!75!black, fill=teal!12] (t_mod) at (8.85, -1.45) {24 HistGB Trees\\$12\text{ horizons}{\times}\{\hat{o},\hat{v}\}$};
+        \node[mblk=teal!75!black] (t_out) at (11.65, -1.45) {Direct $(\hat{v},\hat{o})$\\$L_1$ vs.\ $P_{10}/P_{90}$};
+        \draw[arr] (t_in) -- (t_mod);
+        \draw[arr] (t_mod) -- (t_out);
+        \node[anchor=south, font=\tiny, text=MutedText] at ([yshift=3pt]c4.south) {Node-agnostic tabular rows $[S{\cdot}N, 37]$; zero station-ID embeddings $\to$ 0-epoch transfer};
+      \end{tikzpicture}%
+    }
+  \end{center}
+  \slidecite{Bidirectional diffusion: Li et al.\ (2018); STID: Shao et al.\ (2022); Pinball loss: Koenker \& Bassett (1978)}
+\end{frame}
+
+% ==============================================================================
+% SLIDE 9: RQ2 PEMS08 6-MODEL BENCHMARK TABLE
+% ==============================================================================
+\begin{frame}{RQ2: Asymmetric Pinball Graph Forecasting}
+  \redlabel{6-Model Quantitative Benchmark (Bold: Best Pinball / Lowest MAE)}
+  \vspace*{0.04cm}
+  \begin{center}
+    \setlength{\tabcolsep}{3.5pt}
+    \renewcommand{\arraystretch}{1.24}
+    \resizebox{\textwidth}{!}{%
+      \begin{tabular}{lccccccc}
+        \toprule
+        \textbf{Model (15 / 30 / 60m)} & \textbf{All Acc\%} & \textbf{All F1} & \textbf{Episode DR\%} & \textbf{FAR\%} & \textbf{Lead (min)} & \textbf{MAE Spd (mph)} & \textbf{MAE Occ (\% pts)} \\
+        \midrule
+        Persistence & 99.41 / 99.07 / 98.47 & 0.871 / 0.813 / 0.726 & 0.00 / 0.00 / 0.00 & 0.00 / 0.00 / 0.00 & 0.00 / 0.00 / 0.00 & -- & -- \\
+        BiDiff-GRU (L1) & 99.37 / 99.05 / 98.47 & 0.862 / 0.809 / 0.726 & 15.28 / 19.16 / 19.93 & 0.05 / 0.05 / 0.04 & 10.41 / 16.17 / 23.71 & \textbf{0.96 / 1.15 / 1.39} & \textbf{0.582 / 0.640 / 0.721} \\
+        GBDT-2Way (L1) & 99.37 / 99.06 / 98.48 & 0.865 / 0.813 / 0.731 & 19.63 / 24.24 / 25.91 & 0.07 / 0.06 / 0.05 & 9.43 / 14.67 / 20.32 & 0.98 / 1.18 / 1.43 & 0.602 / 0.665 / 0.760 \\
+        \midrule
+        GRU-Only (Pinball) & 98.89 / 98.57 / 97.97 & 0.805 / 0.775 / 0.729 & \textbf{87.08} / 90.13 / \textbf{92.36} & 0.83 / 0.99 / 1.25 & 11.06 / 18.06 / 33.02 & 1.72 / 2.04 / 2.46 & 1.073 / 1.176 / 1.342 \\
+        \rowcolor{RowHi}
+        \textbf{BiDiff-GRU (Pinball)} & 98.95 / 98.61 / 98.08 & 0.813 / 0.782 / 0.746 & 86.21 / 88.39 / 90.53 & 0.78 / 0.98 / 1.22 & \textbf{11.43 / 20.74 / 38.16} & 1.74 / 2.05 / 2.45 & 1.028 / 1.118 / 1.254 \\
+        \rowcolor{RowHi}
+        \textbf{GBDT-2Way (Pinball)} & \textbf{99.00 / 98.72 / 98.21} & \textbf{0.820 / 0.792 / 0.746} & \textbf{87.08 / 90.42 / 92.36} & \textbf{0.71 / 0.80 / 0.90} & 10.66 / 17.05 / 28.39 & 1.69 / 2.00 / 2.40 & 1.061 / 1.149 / 1.294 \\
+        \bottomrule
+      \end{tabular}%
+    }
+  \end{center}
+  \vspace*{0.10cm}
+  \begin{center}
+    \calloutbox{
+      \texttt{Episode DR\%}: clean onsets warned in $[t_0{-}W, t_0{-}1]$;\; \texttt{FAR\%}: $\mathbb{P}(A{=}1 \mid H{=}0 \land Y_W{=}0)$. Asymmetric Pinball lifts \texttt{DR} by \textbf{+66 to +71 pp}; bidirectional diffusion adds \textbf{+2.68m / +5.14m} lead time (30/60m) over \texttt{GRU-Only}.
+    }
+  \end{center}
+  \slidecite{Bidirectional diffusion: Li et al.\ (2018); Pinball loss: Koenker \& Bassett (1978)}
+\end{frame}
+
+% ==============================================================================
+% SLIDE 10: RQ2 HORIZON TRENDS & PARETO FRONTIER (PEMS08)
+% ==============================================================================
+\begin{frame}{RQ2: Asymmetric Pinball Graph Forecasting}
+  \redlabel{Multi-Horizon Trends \& 30-min Pareto Frontier (PeMS08)}
+  \begin{center}
+    \includegraphics[width=0.82\textwidth, height=0.48\textheight, keepaspectratio]{../../outputs/figures/nb04_benchmark_tradeoff.png}
+  \end{center}
+  \vspace*{0.02cm}
+  \begin{center}
+    \calloutbox{
+      Both Pinball graph models sit inside the high-recall zone ($\mathrm{DR} \ge 88\%$, $\mathrm{FAR} < 1\%$ at 30m): \texttt{GBDT-2Way} leads \texttt{DR} \& \texttt{FAR}, while \texttt{BiDiff-GRU} leads \texttt{Mean Lead-Time} (up to \textbf{38.2m}).
+    }
+  \end{center}
+  \slidecite{ITS DR/FAR operational trade-off: Payne \& Tignor (1978); Ma et al.\ (2015)}
+\end{frame}
+
+% ==============================================================================
+% RQ2: PHYSICAL FORECAST ACCURACY & ALL F1 (PEMS08)
+% ==============================================================================
+\begin{frame}{RQ2: Asymmetric Pinball Graph Forecasting}
+  \redlabel{Physical Forecast Accuracy (Speed/Occ MAE) \& All F1 (PeMS08)}
+  \begin{center}
+    \includegraphics[width=0.86\textwidth, height=0.49\textheight, keepaspectratio]{../../outputs/figures/nb04_forecast_accuracy.png}
+  \end{center}
+  \vspace*{0.02cm}
+  \begin{center}
+    \calloutbox{\texttt{BiDiff-GRU (Pinball)} \& \texttt{GBDT-2Way (Pinball)} preserve low physical errors ($\approx 2.0$ mph at 30m) and lead Pinball \texttt{All F1}.}
+  \end{center}
+  \slidecite{Kumar \& Raubal (2021); Koenker \& Bassett (1978)}
+\end{frame}
+
+% ==============================================================================
+% SLIDE 11: RQ2 60-MIN ALERT TIMELINE & SNAPSHOT (PEMS08 N100)
+% ==============================================================================
+\begin{frame}{RQ2: Asymmetric Pinball Graph Forecasting}
+  \redlabel{60-min Alert Timeline \& Forecast Snapshot (PeMS08 N100)}
+  \begin{center}
+    \includegraphics[width=0.82\textwidth, height=0.49\textheight, keepaspectratio]{../figures/fig05_quantile_vs_l1_trajectory.png}
+  \end{center}
+  \vspace*{0.02cm}
+  \begin{center}
+    \calloutbox{
+      At $t_{\mathrm{now}}=-60$m, only \texttt{BiDiff-GRU (Pinball)} projects both $v < 40.26$ mph and $o \ge 0.1425$ (\textbf{60m early}); \texttt{GBDT-2Way} \& \texttt{GRU-Only} fire at \textbf{-30m}, while $L_1$ models remain flat and miss onset.
+    }
+  \end{center}
+  \slidecite{Tail-risk quantile forecasting vs.\ median: Koenker \& Bassett (1978); Qian et al.\ (2023)}
+\end{frame}
+
+% ==============================================================================
+% SLIDE 12: CROSS-MAP VALIDATION (ZERO-SHOT VS LOCAL DUMBBELL)
+% ==============================================================================
+\begin{frame}{Cross-Map Validation (PeMS04, $N=307$)}
+  \redlabel{0-Epoch Zero-Shot Transfer vs.\ Local Training (30-min Horizon)}
+  \begin{center}
+    \includegraphics[width=0.80\textwidth, height=0.49\textheight, keepaspectratio]{../../outputs/figures/nb05_zeroshot_vs_local.png}
+  \end{center}
+  \vspace*{0.02cm}
+  \begin{center}
+    \calloutbox{
+      \textbf{Zero-Shot:} \texttt{GBDT-2Way (Pinball)} reaches \textbf{90.1\% DR} (retaining \textbf{98.3\%} of Local DR, FAR 1.31\%) while $L_1$ drops to 12.6--16.2\%. \textbf{Local:} \texttt{BiDiff-GRU (Pinball)} sweeps DR (\textbf{93.1\%}) \& Lead (\textbf{20.5m}).
+    }
+  \end{center}
+  \slidecite{Cross-corridor threshold adaptation: Kidando et al.\ (2019); Inductive diffusion: Li et al.\ (2018)}
+\end{frame}
+
+% ==============================================================================
+% SLIDE 13: CROSS-MAP ONSET TRANSFER (PEMS04 N79)
+% ==============================================================================
+\begin{frame}{Cross-Map Validation (PeMS04, $N=307$)}
+  \redlabel{60-min Zero-Shot vs.\ Local Onset Transfer (PeMS04 N79)}
+  \begin{center}
+    \includegraphics[width=0.82\textwidth, height=0.49\textheight, keepaspectratio]{../figures/fig06_zeroshot_forecast_onset.png}
+  \end{center}
+  \vspace*{0.02cm}
+  \begin{center}
+    \calloutbox{
+      With \textbf{0 epochs} on PeMS04, Pinball models fire \textbf{25--30m early} alongside Local models (\textbf{35--50m early}) while tracking physical speed and occupancy curves; $L_1$ Zero-Shot misses onset.
+    }
+  \end{center}
+  \slidecite{Zero-shot physical trajectory transfer: Kidando et al.\ (2019); Koenker \& Bassett (1978)}
+\end{frame}
+
+% ==============================================================================
+% SLIDE 14: CONCLUSION, LIMITATIONS & FUTURE WORK
+% ==============================================================================
+\begin{frame}{Conclusion, Limitations \& Future Work}
+  \redlabel{Key Takeaways}
+  \vspace*{0.04cm}
+  \begin{columns}[T,totalwidth=\textwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{tikzpicture}
+        \node[draw=BoxBlue, line width=0.9pt, fill=white, text width=0.89\linewidth, inner sep=9pt, align=left, font=\sffamily\footnotesize] {
+          {\bfseries\color{NavyDark}\small Key Results \& Contributions}\par\vspace{0.18cm}
+          \textbf{RQ1 (Self-Calibrated Formula):} Adapts automatically across PeMS08 ($D_{\min}=10$m) and PeMS04 ($D_{\min}=15$m) with 80\%--99\% sensitivity overlap.\par\vspace{0.18cm}
+          \textbf{RQ2 (Pinball + 2-Way Graph):} Lifts \texttt{Episode DR} to \textbf{83\%--95\%} across both \texttt{BiDiff-GRU} (longest lead time up to \textbf{41.2m}) and \texttt{GBDT-2Way} (best 2-city F1/FAR \& \textbf{0-epoch} transfer).
+        };
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{tikzpicture}
+        \node[draw=RuleGray, line width=0.9pt, fill=CardBg, text width=0.89\linewidth, inner sep=9pt, align=left, font=\sffamily\footnotesize] {
+          {\bfseries\color{NavyDark}\small Limitations \& Future Work}\par\vspace{0.18cm}
+          \textbf{Limitations:} Peak-hour near-saturation regimes yield \texttt{FAR} $\approx$ 0.8\%--1.4\% (30m); short off-peak non-recurrent incidents lack periodic precursors.\par\vspace{0.18cm}
+          \textbf{Future Work:} Extend static distance-weighted diffusion to dynamic traffic-regime attention [Wu et al., 2019; Guo et al., 2019] and time-adaptive quantiles to further tighten \texttt{FAR}.
+        };
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ==============================================================================
+% KEY REFERENCES
+% ==============================================================================
+\begin{frame}{Key References}
+  \redlabel{Foundational Traffic Engineering, Graph Forecasting \& Quantile Literature}
+  \vspace*{0.04cm}
+  \begin{columns}[T,totalwidth=\textwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{tikzpicture}
+        \node[draw=RuleGray, fill=CardBg, line width=0.8pt, text width=0.90\linewidth, inner sep=7pt, align=left, font=\sffamily\tiny] {
+          {\bfseries\color{NavyDark}\footnotesize Traffic Thresholds, Classical ITS \& PeMS}\par\vspace{0.10cm}
+          \textbf{[Chen et al., 2001]} Freeway performance measurement system: Mining loop detector data, \emph{TRR}.\par\vspace{0.07cm}
+          \textbf{[Chen et al., 2003]} Detecting errors and imputing missing data for single-loop surveillance, \emph{TRR}.\par\vspace{0.07cm}
+          \textbf{[Lorenz \& Elefteriadou, 2001; Brilon \& Zurlinden, 2003]} Capacity drop \& breakdown probability, \emph{TRR / ISHCQS}.\par\vspace{0.07cm}
+          \textbf{[Payne \& Tignor, 1978; Persaud \& Hall, 1989]} California \& McMaster incident-detection algorithms, \emph{TRR / TRA}.\par\vspace{0.07cm}
+          \textbf{[Kidando et al., 2019]} Stochasticity in freeway breakdown using Bayesian models, \emph{TRC}.\par\vspace{0.07cm}
+          \textbf{[FHWA, 2017]} National performance management measures, \emph{23 CFR Part 490}.
+        };
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{tikzpicture}
+        \node[draw=RuleGray, fill=CardBg, line width=0.8pt, text width=0.90\linewidth, inner sep=7pt, align=left, font=\sffamily\tiny] {
+          {\bfseries\color{NavyDark}\footnotesize Graph Forecasting, Pinball Loss \& ITS}\par\vspace{0.10cm}
+          \textbf{[Li et al., 2018]} Diffusion convolutional recurrent neural network (DCRNN), \emph{ICLR}.\par\vspace{0.07cm}
+          \textbf{[Wu et al., 2019; Guo et al., 2019]} Graph WaveNet \& ASTGCN adaptive/attention graph models, \emph{IJCAI / AAAI}.\par\vspace{0.07cm}
+          \textbf{[Shao et al., 2022]} Spatial-temporal identity (STID) for multivariate time series, \emph{CIKM}.\par\vspace{0.07cm}
+          \textbf{[Koenker \& Bassett, 1978]} Regression quantiles (Pinball loss), \emph{Econometrica}.\par\vspace{0.07cm}
+          \textbf{[Qian et al., 2023]} Adaptive modeling of uncertainties for traffic forecasting, \emph{arXiv:2303.09072}.\par\vspace{0.07cm}
+          \textbf{[Kumar \& Raubal, 2021; Ma et al., 2015; Filipovska \& Mahmassani, 2020]} DL/ML breakdown survey \& classifiers, \emph{TRC / PLOS ONE / TRR}.
+        };
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ==============================================================================
+% THANK YOU
+% ==============================================================================
+\begin{frame}
+  \vspace*{1.65cm}
+  \begin{center}
+    {\rmfamily\bfseries\color{NavyDark}\fontsize{34}{38}\selectfont Thank you\par}
+    \vspace*{0.50cm}
+    {\sffamily\color{MutedText}\small Code \& Reproducible Notebooks: \texttt{github.com/Dai-Nguyen1506/gat-traffic-warning}}
+  \end{center}
+\end{frame}
+
+\end{document}

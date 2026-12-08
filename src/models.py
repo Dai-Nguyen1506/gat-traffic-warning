@@ -1,202 +1,251 @@
-"""Pure-PyTorch inductive ST-GAT (2-layer LSTM -> Multi-Head GATv2) for multi-step PeMS forecasting.
+"""Strictly Inductive Spatio-Temporal Models for Freeway High-Density Early Warning.
 
-Inherits the ST-GAT framework (Zhang, Yu & Liu, IEEE Access 2019), compressing the 12-step
-historical sequence per node via a shared-weight 2-layer LSTM before applying dynamic
-directed Multi-Head GATv2 attention (Brody et al., ICLR 2022) across Self / In / Out edges.
+Model Suite (Single-Factor Ablation + Industry GBDT Benchmark):
+  1. GRUOnlyForecaster   : Shared 1-layer GRU across nodes (no graph diffusion).
+  2. BiDiffGRUForecaster : Identical 1-layer GRU + 2-layer Bidirectional Diffusion (P_f, P_b).
+  3. GBDT2WayForecaster  : 24 HistGradientBoostingRegressors (12 horizons x Occ/Speed)
+                           on strictly inductive 2-way (P_f, P_b) lagged tabular features.
+
+All models are N-independent and support 0-epoch Zero-Shot transfer across highway maps.
 """
 
 from __future__ import annotations
 
-from typing import Tuple
+from pathlib import Path
+from typing import Dict, Tuple
 
+import joblib
 import numpy as np
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
+from sklearn.ensemble import HistGradientBoostingRegressor
 
 
-class GATv2Layer(nn.Module):
-    """Vectorized Multi-Head GATv2 layer (Brody et al., ICLR 2022) with typed directed edges."""
-
-    def __init__(
-        self,
-        in_dim: int,
-        head_dim: int = 16,
-        num_heads: int = 4,
-        num_edge_types: int = 3,
-        dropout: float = 0.10,
-        negative_slope: float = 0.2,
-    ) -> None:
-        super().__init__()
-        self.in_dim = in_dim
-        self.head_dim = head_dim
-        self.num_heads = num_heads
-        self.out_dim = head_dim * num_heads
-        self.negative_slope = negative_slope
-
-        self.w_src = nn.Linear(in_dim, self.out_dim, bias=False)
-        self.w_dst = nn.Linear(in_dim, self.out_dim, bias=False)
-        self.edge_bias = nn.Embedding(num_edge_types, self.out_dim)
-        nn.init.zeros_(self.edge_bias.weight)
-
-        self.attn_vec = nn.Parameter(torch.empty(1, 1, num_heads, head_dim))
-        nn.init.xavier_uniform_(self.attn_vec)
-        self.attn_drop = nn.Dropout(dropout)
-
-    def forward(
-        self,
-        h: torch.Tensor,
-        edge_index: torch.Tensor,
-        edge_type: torch.Tensor,
-    ) -> Tuple[torch.Tensor, torch.Tensor]:
-        """
-        Args:
-            h: (B, N, in_dim)
-            edge_index: (2, E) int64 [src, dst]
-            edge_type: (E,) int64 in {0: Self, 1: In, 2: Out}
-        Returns:
-            out: (B, N, num_heads * head_dim)
-            alpha_mean: (B, E) head-averaged dynamic attention weights
-        """
-        B, N, _ = h.shape
-        K, D = self.num_heads, self.head_dim
-        src, dst = edge_index[0], edge_index[1]
-        E = src.shape[0]
-
-        h_src = self.w_src(h).view(B, N, K, D)  # (B, N, K, D)
-        h_dst = self.w_dst(h).view(B, N, K, D)  # (B, N, K, D)
-        e_bias = self.edge_bias(edge_type).view(1, E, K, D)
-
-        # Dynamic GATv2 attention: apply LeakyReLU BEFORE inner product with attn_vec
-        z = F.leaky_relu(h_src[:, src] + h_dst[:, dst] + e_bias, negative_slope=self.negative_slope)
-        scores = (z * self.attn_vec).sum(dim=-1)  # (B, E, K)
-
-        # Numerically stable segment softmax grouped by destination node dst
-        dst_exp = dst.view(1, E, 1).expand(B, E, K)
-        max_per_dst = torch.full((B, N, K), -1e9, dtype=scores.dtype, device=scores.device)
-        max_per_dst.scatter_reduce_(1, dst_exp, scores.detach(), reduce="amax", include_self=False)
-        exp_scores = torch.exp(scores - max_per_dst.gather(1, dst_exp))
-
-        denom = torch.zeros((B, N, K), dtype=scores.dtype, device=scores.device)
-        denom.scatter_add_(1, dst_exp, exp_scores)
-        alpha = exp_scores / (denom.gather(1, dst_exp) + 1e-12)  # (B, E, K)
-
-        alpha_w = self.attn_drop(alpha)
-        msg = h_src[:, src] * alpha_w.unsqueeze(-1)  # (B, E, K, D)
-
-        out = torch.zeros((B, N, K, D), dtype=h.dtype, device=h.device)
-        dst_msg = dst.view(1, E, 1, 1).expand(B, E, K, D)
-        out.scatter_add_(1, dst_msg, msg)
-        out = out.reshape(B, N, K * D)
-
-        alpha_mean = alpha.mean(dim=-1)  # (B, E)
-        return out, alpha_mean
-
-
-class STGATv2(nn.Module):
-    """
-    Inductive Spatial-Temporal Graph Attention Network (2-layer LSTM -> Multi-Head GATv2 -> Residual FC).
-    Shared across all nodes so weights transfer directly from PEMS08 (N=170) to PEMS04 (N=307).
-    """
+class GRUOnlyForecaster(nn.Module):
+    """Graph-free temporal baseline: shared 1-layer GRU across all nodes + residual head."""
 
     def __init__(
         self,
-        in_channels: int,
-        edge_index: np.ndarray,
-        edge_type: np.ndarray,
-        hidden_dim: int = 64,
-        num_lstm_layers: int = 2,
-        num_gat_layers: int = 2,
-        num_heads: int = 4,
-        horizon_steps: int = 12,
-        out_vars: int = 3,
-        dropout: float = 0.10,
+        in_features: int = 7,
+        d_model: int = 48,
+        pred_len: int = 12,
+        out_channels: int = 3,
+        dropout: float = 0.1,
     ) -> None:
         super().__init__()
-        if hidden_dim % num_heads != 0:
-            raise ValueError(f"hidden_dim ({hidden_dim}) must be divisible by num_heads ({num_heads})")
-
-        self.in_channels = in_channels
-        self.hidden_dim = hidden_dim
-        self.horizon_steps = horizon_steps
-        self.out_vars = out_vars
-
-        self.register_buffer("edge_index", torch.as_tensor(edge_index, dtype=torch.long))
-        self.register_buffer("edge_type", torch.as_tensor(edge_type, dtype=torch.long))
-
-        # 1. Temporal compression: shared-weight LSTM over H=12 past steps (batch_first=False avoids CPU transpose copy)
-        self.lstm = nn.LSTM(
-            input_size=in_channels,
-            hidden_size=hidden_dim,
-            num_layers=num_lstm_layers,
-            batch_first=False,
-            dropout=dropout if num_lstm_layers > 1 else 0.0,
-        )
-        self.temp_norm = nn.LayerNorm(hidden_dim)
-
-        # 2. Spatial dynamic attention: stacked Multi-Head GATv2 over directed graph (Self / In / Out)
-        head_dim = hidden_dim // num_heads
-        self.gat_layers = nn.ModuleList(
-            [
-                GATv2Layer(
-                    in_dim=hidden_dim,
-                    head_dim=head_dim,
-                    num_heads=num_heads,
-                    num_edge_types=3,
-                    dropout=dropout,
-                )
-                for _ in range(num_gat_layers)
-            ]
-        )
-        self.gat_norms = nn.ModuleList([nn.LayerNorm(hidden_dim) for _ in range(num_gat_layers)])
-        self.drop = nn.Dropout(dropout)
-
-        # 3. Direct multi-step regression readout (residual from last observed [Flow, Occ, Speed])
+        self.pred_len = int(pred_len)
+        self.out_channels = int(out_channels)
+        self.gru = nn.GRU(input_size=in_features, hidden_size=d_model, batch_first=True)
+        self.norm_enc = nn.LayerNorm(d_model)
         self.head = nn.Sequential(
-            nn.Linear(hidden_dim, hidden_dim),
-            nn.ELU(),
+            nn.Linear(d_model, d_model),
+            nn.GELU(),
             nn.Dropout(dropout),
-            nn.Linear(hidden_dim, horizon_steps * out_vars),
+            nn.Linear(d_model, self.pred_len * self.out_channels),
         )
-
-    def set_graph(self, edge_index: np.ndarray, edge_type: np.ndarray) -> None:
-        """Swap graph topology (e.g., PEMS08 -> PEMS04) while preserving learned weights."""
-        device = self.edge_index.device
-        self.edge_index = torch.as_tensor(edge_index, dtype=torch.long, device=device)
-        self.edge_type = torch.as_tensor(edge_type, dtype=torch.long, device=device)
-
-    def forward_with_attention(self, x: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
-        """
-        Args:
-            x: (B, H, N, C_in) with channels 0..2 always standardized [Flow, Occ, Speed].
-        Returns:
-            y_pred: (B, N, horizon_steps, 3) standardized predictions
-            alpha_last: (B, E) dynamic GATv2 attention weights from the final spatial layer
-        """
-        B, H, N, C = x.shape
-        last_raw = x[:, -1, :, : self.out_vars]  # (B, N, 3)
-
-        # Compress temporal history per node via LSTM: (H, B * N, C)
-        x_seq = x.permute(1, 0, 2, 3).reshape(H, B * N, C).contiguous()
-        _, (h_n, _) = self.lstm(x_seq)
-        h = self.temp_norm(h_n[-1].reshape(B, N, self.hidden_dim))
-
-        # Dynamic spatial propagation via Multi-Head GATv2
-        alpha_last = None
-        for gat, norm in zip(self.gat_layers, self.gat_norms):
-            h_sp, alpha_last = gat(h, self.edge_index, self.edge_type)
-            h = norm(h + self.drop(F.elu(h_sp)))
-
-        # Residual multi-step forecast
-        delta = self.head(h).view(B, N, self.horizon_steps, self.out_vars)
-        y_pred = last_raw.unsqueeze(2) + delta
-        return y_pred, alpha_last
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        y_pred, _ = self.forward_with_attention(x)
-        return y_pred
+        # x: [B, T, N, F]
+        B, T, N, F_in = x.shape
+        seq = x.permute(0, 2, 1, 3).reshape(B * N, T, F_in)
+        _, h_n = self.gru(seq)
+        h = self.norm_enc(h_n[-1]).view(B, N, -1)
+        delta = self.head(h).view(B, N, self.pred_len, self.out_channels).permute(0, 2, 1, 3)
+        last_obs = x[:, -1:, :, : self.out_channels]
+        return last_obs + delta
 
 
-def count_parameters(model: nn.Module) -> int:
-    """Count total trainable parameters."""
-    return int(sum(p.numel() for p in model.parameters() if p.requires_grad))
+class BiDiffGRUForecaster(nn.Module):
+    """
+    Strictly Inductive Bidirectional Diffusion GRU (BiDiff-GRU):
+      - Identical shared 1-layer GRU encoder as GRUOnlyForecaster (pure 1-factor graph ablation).
+      - 2 stacked residual Bidirectional Diffusion layers explicitly separating upstream
+        inflow (P_f) and downstream queue spillback (P_b) (Li et al., ICLR 2018).
+      - Dynamic graph swapping via set_graph(p_f, p_b) for 0-epoch Zero-Shot transfer.
+    """
+
+    def __init__(
+        self,
+        p_f: torch.Tensor,
+        p_b: torch.Tensor,
+        in_features: int = 7,
+        d_model: int = 48,
+        pred_len: int = 12,
+        out_channels: int = 3,
+        dropout: float = 0.1,
+    ) -> None:
+        super().__init__()
+        self.pred_len = int(pred_len)
+        self.out_channels = int(out_channels)
+        self.register_buffer("p_f", p_f.contiguous().float())
+        self.register_buffer("p_b", p_b.contiguous().float())
+
+        self.gru = nn.GRU(input_size=in_features, hidden_size=d_model, batch_first=True)
+        self.norm_enc = nn.LayerNorm(d_model)
+
+        self.diff1 = nn.Linear(d_model * 3, d_model)
+        self.norm1 = nn.LayerNorm(d_model)
+        self.diff2 = nn.Linear(d_model * 3, d_model)
+        self.norm2 = nn.LayerNorm(d_model)
+        self.act = nn.GELU()
+        self.drop = nn.Dropout(dropout)
+
+        self.head = nn.Sequential(
+            nn.Linear(d_model, d_model),
+            nn.GELU(),
+            nn.Dropout(dropout),
+            nn.Linear(d_model, self.pred_len * self.out_channels),
+        )
+
+    def set_graph(self, p_f: torch.Tensor, p_b: torch.Tensor) -> None:
+        """Swap normalized diffusion matrices for inductive zero-shot evaluation on another map."""
+        device = self.p_f.device
+        self.p_f = p_f.contiguous().to(device=device, dtype=torch.float32)
+        self.p_b = p_b.contiguous().to(device=device, dtype=torch.float32)
+
+    def _diffuse(self, h: torch.Tensor, lin: nn.Linear, norm: nn.LayerNorm) -> torch.Tensor:
+        # h: [B, N, D]
+        hf = torch.einsum("nm,bmd->bnd", self.p_f, h)
+        hb = torch.einsum("nm,bmd->bnd", self.p_b, h)
+        out = lin(torch.cat([h, hf, hb], dim=-1))
+        return norm(h + self.drop(self.act(out)))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        # x: [B, T, N, F]
+        B, T, N, F_in = x.shape
+        seq = x.permute(0, 2, 1, 3).reshape(B * N, T, F_in)
+        _, h_n = self.gru(seq)
+        h = self.norm_enc(h_n[-1]).view(B, N, -1)
+        h = self._diffuse(h, self.diff1, self.norm1)
+        h = self._diffuse(h, self.diff2, self.norm2)
+        delta = self.head(h).view(B, N, self.pred_len, self.out_channels).permute(0, 2, 1, 3)
+        last_obs = x[:, -1:, :, : self.out_channels]
+        return last_obs + delta
+
+
+def build_gbdt_2way_features(
+    dataset,
+    p_f: np.ndarray | torch.Tensor,
+    p_b: np.ndarray | torch.Tensor,
+) -> np.ndarray:
+    """
+    Build strictly inductive 2-way spatio-temporal tabular features [S, N, 37]:
+      - Self [Flow, Occ, Speed] at lags t, t-1, t-2, t-5, t-11 (15 features)
+      - Upstream inflow (P_f @ X) at lags t, t-2, t-5 (9 features)
+      - Downstream spillback (P_b @ X) at lags t, t-2, t-5 (9 features)
+      - Current cyclic STID [tod_sin, tod_cos, dow_sin, dow_cos] (4 features)
+    """
+    x = dataset.x_hist.numpy()  # [S, 12, N, 7]
+    pf_np = p_f.detach().cpu().numpy() if isinstance(p_f, torch.Tensor) else np.asarray(p_f, dtype=np.float32)
+    pb_np = p_b.detach().cpu().numpy() if isinstance(p_b, torch.Tensor) else np.asarray(p_b, dtype=np.float32)
+
+    feats = [x[:, lag, :, :3] for lag in (11, 10, 9, 6, 0)]
+    for lag in (11, 9, 6):
+        xl = x[:, lag, :, :3]  # [S, N, 3]
+        feats.append(np.einsum("nm,smc->snc", pf_np, xl))
+        feats.append(np.einsum("nm,smc->snc", pb_np, xl))
+    feats.append(x[:, 11, :, 3:7])
+    return np.concatenate(feats, axis=-1).astype(np.float32)
+
+
+class GBDT2WayForecaster:
+    """
+    Industry-standard Histogram-based GBDT benchmark on 2-way (P_f, P_b) graph-lagged features.
+    Trains 24 HistGradientBoostingRegressors (12 horizons x [Occupancy, Speed]):
+      - mode='l1'      : loss='absolute_error' (median point forecast)
+      - mode='pinball' : loss='quantile' with q=0.90 (Occ) and q=0.10 (Speed)
+    """
+
+    def __init__(
+        self,
+        mode: str = "pinball",
+        pred_len: int = 12,
+        max_iter: int = 80,
+        max_depth: int = 6,
+        learning_rate: float = 0.08,
+        seed: int = 42,
+    ) -> None:
+        if mode not in ("l1", "pinball"):
+            raise ValueError(f"Unsupported GBDT mode: {mode}. Choose 'l1' or 'pinball'.")
+        self.mode = mode
+        self.pred_len = int(pred_len)
+        self.max_iter = int(max_iter)
+        self.max_depth = int(max_depth)
+        self.learning_rate = float(learning_rate)
+        self.seed = int(seed)
+        self.models: Dict[Tuple[int, int], HistGradientBoostingRegressor] = {}
+
+    def fit(
+        self,
+        train_ds,
+        p_f: np.ndarray | torch.Tensor,
+        p_b: np.ndarray | torch.Tensor,
+        max_train_rows: int = 200_000,
+    ) -> "GBDT2WayForecaster":
+        x_3d = build_gbdt_2way_features(train_ds, p_f, p_b)
+        y_4d = train_ds.y_fut_norm.numpy()  # [S, H, N, 3]
+        _, _, F = x_3d.shape
+        x_flat = x_3d.reshape(-1, F)
+
+        rng = np.random.default_rng(self.seed)
+        n_rows = min(int(max_train_rows), x_flat.shape[0])
+        sub_idx = rng.choice(x_flat.shape[0], size=n_rows, replace=False)
+        x_sub = x_flat[sub_idx]
+
+        self.models = {}
+        channel_specs = ((1, 0.90), (2, 0.10))
+        for h_step in range(self.pred_len):
+            for ch, q in channel_specs:
+                y_sub = y_4d[:, h_step, :, ch].reshape(-1)[sub_idx]
+                if self.mode == "l1":
+                    reg = HistGradientBoostingRegressor(
+                        loss="absolute_error",
+                        max_iter=self.max_iter,
+                        max_depth=self.max_depth,
+                        learning_rate=self.learning_rate,
+                        random_state=self.seed + h_step * 10 + ch,
+                    )
+                else:
+                    reg = HistGradientBoostingRegressor(
+                        loss="quantile",
+                        quantile=q,
+                        max_iter=self.max_iter,
+                        max_depth=self.max_depth,
+                        learning_rate=self.learning_rate,
+                        random_state=self.seed + h_step * 10 + ch,
+                    )
+                reg.fit(x_sub, y_sub)
+                self.models[(h_step, ch)] = reg
+        return self
+
+    def predict_raw(
+        self,
+        dataset,
+        p_f: np.ndarray | torch.Tensor,
+        p_b: np.ndarray | torch.Tensor,
+        scaler_mean: np.ndarray,
+        scaler_std: np.ndarray,
+    ) -> np.ndarray:
+        """Predict physical-unit trajectories [S, H, N, 3] on any inductive target graph."""
+        x_3d = build_gbdt_2way_features(dataset, p_f, p_b)
+        S, N, F = x_3d.shape
+        x_flat = x_3d.reshape(-1, F)
+
+        pred_norm = np.zeros((S, self.pred_len, N, 3), dtype=np.float32)
+        # Keep channel 0 (Flow) as persistence baseline (unused in threshold alerts or Occ/Speed MAE)
+        pred_norm[:, :, :, 0] = dataset.x_hist.numpy()[:, -1:, :, 0]
+        for h_step in range(self.pred_len):
+            for ch in (1, 2):
+                pred_norm[:, h_step, :, ch] = self.models[(h_step, ch)].predict(x_flat).reshape(S, N)
+
+        return pred_norm * scaler_std[None, None, None, :] + scaler_mean[None, None, None, :]
+
+    def save(self, path: str | Path) -> Path:
+        out = Path(path)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        joblib.dump(self, out, compress=3)
+        return out
+
+    @classmethod
+    def load(cls, path: str | Path) -> "GBDT2WayForecaster":
+        return joblib.load(Path(path))

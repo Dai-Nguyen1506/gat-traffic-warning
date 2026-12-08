@@ -77,6 +77,6 @@ Tỷ lệ điểm lỗi được phục hồi trực tiếp từ hồi quy khôn
 Biểu đồ kiểm chứng trước–sau làm sạch: [`nb02_before_after_verification.png`](../outputs/figures/nb02_before_after_verification.png)
 
 ### Câu hỏi nghi vấn chuyển sang Bước 03 (`RQ1`)
-> *Trên bộ dữ liệu sạch hoàn chỉnh của `PEMS08` (trong khi giữ `PEMS04` độc lập hoàn toàn cho kiểm chứng chéo ở `NB05`), làm thế nào xác định trạng thái tắc nghẽn trực tiếp từ Biểu đồ cơ bản, trích xuất và kiểm chứng hệ chỉ báo tiền tắc nghẽn trên cửa sổ `60 phút`, và đánh giá vai trò của cấu trúc đồ thị mạng lưới (tĩnh và động)?*
+> *Trên bộ dữ liệu sạch hoàn chỉnh của `PEMS08` (trong khi giữ `PEMS04` độc lập hoàn toàn cho kiểm chứng chéo ở `NB05`), phân phối của ba biến cảm biến và chu kỳ ngày/tuần có đặc trưng gì, và làm thế nào để xây dựng công thức tự hiệu chuẩn xác định trạng thái mật độ cao bền vững dựa trên Biểu đồ Cơ bản?*
 
 **Tiếp theo:** [`03_EDA_and_Bottleneck_Report.md`](./03_EDA_and_Bottleneck_Report.md)

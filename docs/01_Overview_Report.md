@@ -5,18 +5,18 @@
 
 ---
 
-## 1. Bối cảnh, Ba Khoảng trống Nghiên cứu & Hai Câu hỏi (`v8`)
+## 1. Bối cảnh, Khoảng trống Nghiên cứu & Hai Câu hỏi
 
-Trên mạng lưới đường cao tốc đô thị, sự cố vỡ dòng hiếm khi bùng phát đồng loạt ở mọi tuyến đường mà thường khởi phát tại một số **nút thắt cổ chai** rồi lan truyền ngược dòng sang các đoạn lân cận. Các hệ thống giám sát truyền thống chỉ cảnh báo sau khi vận tốc tại chỗ đã giảm sâu, để lại **ba khoảng trống nghiên cứu rõ rệt**: (1) chưa có công thức chuẩn thống nhất tự thích nghi để nhận diện **trạng thái tắc nghẽn mật độ cao** giữa các thành phố; (2) thiếu hệ tín hiệu tiền tắc nghẽn tường minh theo cả **thời gian** và **không gian**; và (3) phần lớn nghiên cứu chuẩn hóa trên PeMS chỉ dự báo đơn biến `Flow`, thiếu bài toán **cảnh báo sớm trạng thái mật độ cao nhị phân ngay tại thời điểm $t$**.
+Trên mạng lưới đường cao tốc đô thị, sự cố vỡ dòng hiếm khi bùng phát đồng loạt ở mọi tuyến đường mà thường khởi phát tại một số **nút thắt cổ chai** rồi lan truyền ngược dòng sang các đoạn lân cận. Các hệ thống giám sát truyền thống chỉ cảnh báo sau khi vận tốc tại chỗ đã giảm sâu, để lại **hai khoảng trống nghiên cứu rõ rệt**: (1) chưa có công thức chuẩn tự thích nghi để nhận diện **trạng thái mật độ cao bền vững** giữa các thành phố; và (2) nghịch lý giữa hai nhánh tiếp cận hiện hành — hồi quy điểm đối xứng làm mượt đuôi phân phối nên bỏ sót phần lớn đợt tắc mới khi áp ngưỡng, còn **phân loại nhị phân trực tiếp** lại đánh mất quỹ đạo vật lý $(\hat{v}, \hat{o})$ và bị khóa cứng vào tỷ lệ lớp cùng ngưỡng cục bộ nên khó chuyển giao sang mạng lưới khác.
 
-* **Đề tài nghiên cứu:** *Tín hiệu Tiền tắc nghẽn Hướng Vật lý cho Bài toán Dự báo và Cảnh báo sớm Tắc nghẽn Cao tốc bằng Mạng Chú ý Đồ thị* (*Physics-Informed Pre-Congestion Signals for Freeway Bottleneck Forecasting and Early Warning with Graph Attention*).
-* **Hai Câu hỏi Nghiên cứu (`RQ1 – RQ2`, phiên bản `v8`):**
-  1. **RQ1 (Tín hiệu Tiền tắc nghẽn theo Thời gian & Không gian — `NB03` trên `PEMS08`):** *Trước khi sự kiện tắc nghẽn cao tốc bùng phát, đâu là những tín hiệu tiền tắc nghẽn rõ ràng nhất theo cả chiều thời gian và lan truyền không gian?*
-  2. **RQ2 (Hiệu quả Cảnh báo sớm Trạng thái Tắc nghẽn Mật độ cao — `NB04` trên `PEMS08`, kiểm chứng độc lập trên `PEMS04` ở `NB05`):** *Việc tích hợp các tín hiệu tiền tắc nghẽn này có giúp mô hình cảnh báo sớm trạng thái tắc nghẽn mật độ cao tốt hơn trên các mạng lưới cao tốc độc lập hay không?*
+* **Đề tài nghiên cứu:** *Dự báo Đồ thị Không gian–Thời gian Phân vị Bất đối xứng với Ngưỡng Tự hiệu chuẩn cho Bài toán Cảnh báo sớm Mật độ cao Cao tốc* (*Asymmetric Quantile Spatio-Temporal Graph Forecasting with Self-Calibrated Thresholding for Freeway High-Density Early Warning*).
+* **Hai Câu hỏi Nghiên cứu (`RQ1 – RQ2`):**
+  1. **RQ1 (`NB03` trên `PEMS08`, kiểm chứng trên `PEMS04` ở `NB05`):** *Làm thế nào để xây dựng công thức tự hiệu chuẩn xác định trạng thái giao thông mật độ cao bền vững, có khả năng thích nghi giữa các mạng lưới cao tốc độc lập?*
+  2. **RQ2 (`NB04` trên `PEMS08`, kiểm chứng độc lập trên `PEMS04` ở `NB05`):** *Dự báo phân vị bất đối xứng trên đồ thị hai chiều kết hợp áp ngưỡng tự hiệu chuẩn có cải thiện cảnh báo sớm mật độ cao và chuyển giao xuyên thành phố không?*
 
 ### Hệ thống công cụ & Lộ trình 5 bước
 * **Công cụ kỹ thuật:** `Python 3.12`, `PyTorch`, `Scikit-learn`, `NetworkX`, `NumPy`, `Pandas`, `SciPy`, `Matplotlib`, `Seaborn` (cố định `SEED = 42`).
-* **Quy trình 5 bước:** (`01`) Tổng quan & Chọn dữ liệu → (`02`) Làm sạch & Phục hồi theo **Chen et al. (2003)** → (`03`) Khám phá, Công thức Mật độ cao & Tín hiệu Tiền tắc nghẽn (`RQ1`, thuần `PEMS08`) → (`04`) Dự báo & Cảnh báo sớm Nhị phân `Any-step` + Kiểm chứng ngược `PFI/GATv2` (`RQ2`, `PEMS08`) → (`05`) Kiểm chứng Đối xứng Độc lập trên `PEMS04` & Kết luận.
+* **Quy trình 5 bước:** (`01`) Tổng quan & Chọn dữ liệu → (`02`) Làm sạch & Phục hồi theo **Chen et al. (2003)** → (`03`) Khám phá & Công thức Mật độ cao Bền vững (`RQ1`, thuần `PEMS08`) → (`04`) Mô hình hóa Cảnh báo sớm Nhị phân (`RQ2`, `PEMS08`) → (`05`) Kiểm chứng Độc lập trên `PEMS04`, Chuyển giao *Zero-Shot* & Tổng kết Toàn dự án.
 
 ---
 

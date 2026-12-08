@@ -6,10 +6,9 @@ __pycache__/
 .ipynb_checkpoints/
 .DS_Store
 Thumbs.db
+template.pdf
 
-# LaTeX sources and temporary build artifacts (commit compiled PDFs only)
-*.tex
-*.bib
+# LaTeX temporary build artifacts
 *.aux
 *.bbl
 *.blg

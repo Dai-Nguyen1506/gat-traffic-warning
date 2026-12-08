@@ -1,0 +1,8 @@
+Perturbed_Factor,Speed_Ratio,Cap_Ratio,D_min_steps,v_hd_mph,o_sat,Sustained_Rate_pct,Event_Count,Mean_Duration_min,Jaccard_vs_Base_pct
+Speed Ratio,0.55,0.9,2,36.9,0.1425,1.372,2258,55.33,79.97
+Speed Ratio,0.6,0.9,2,40.26,0.1425,1.715,2624,59.54,100.0
+Speed Ratio,0.65,0.9,2,43.61,0.1425,2.024,3119,59.11,84.74
+Capacity Ratio,0.6,0.85,2,40.26,0.1225,1.803,2729,60.16,95.16
+Capacity Ratio,0.6,0.95,2,40.26,0.1475,1.688,2597,59.2,98.42
+Persistence D_min,0.6,0.9,1,40.26,0.1425,1.785,3894,41.75,96.09
+Persistence D_min,0.6,0.9,3,40.26,0.1425,1.651,2036,73.84,96.24

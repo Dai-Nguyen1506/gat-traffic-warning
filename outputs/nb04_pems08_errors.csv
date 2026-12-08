@@ -1,0 +1,16 @@
+Model,Category,Count,Share_pct,Mean_Duration_min,Peak_Hour_Share_pct
+BiDiff-GRU (L1),Detected,132,19.16,66.89,78.79
+BiDiff-GRU (L1),Missed (FN),557,80.84,65.66,63.02
+BiDiff-GRU (L1),False Alarm (FP),278,0.05,,70.14
+GBDT-2Way (L1),Detected,167,24.24,58.38,76.65
+GBDT-2Way (L1),Missed (FN),522,75.76,68.3,62.64
+GBDT-2Way (L1),False Alarm (FP),356,0.06,,75.56
+GRU-Only (Pinball),Detected,621,90.13,68.33,68.44
+GRU-Only (Pinball),Missed (FN),68,9.87,43.68,44.12
+GRU-Only (Pinball),False Alarm (FP),5773,0.99,,69.24
+BiDiff-GRU (Pinball),Detected,609,88.39,69.62,68.64
+BiDiff-GRU (Pinball),Missed (FN),80,11.61,37.56,46.25
+BiDiff-GRU (Pinball),False Alarm (FP),5746,0.98,,64.83
+GBDT-2Way (Pinball),Detected,623,90.42,68.15,69.02
+GBDT-2Way (Pinball),Missed (FN),66,9.58,44.62,37.88
+GBDT-2Way (Pinball),False Alarm (FP),4672,0.8,,71.3

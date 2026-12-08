@@ -1,378 +1,462 @@
-"""Publication-grade 300 DPI plotting utilities for NB05 (Symmetric 6-Config Cross-Map Validation on PEMS04)."""
+"""300 DPI publication-grade plotting utilities for NB05 (Cross-Map Validation on PEMS04, Zero-Shot vs Local Forecasts & Early Warning)."""
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict, List
 
+import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from src.bottlenecks import CongestionThresholds
-
-PAL = {
-    "navy": "#1B365D",
-    "blue": "#2B6CB0",
-    "coral": "#D64545",
-    "amber": "#E69F00",
-    "teal": "#1E8E7E",
-    "purple": "#7C6BA8",
-    "slate": "#475569",
-    "muted": "#94A3B8",
-    "grid": "#E2E8F0",
-}
+from src.bottlenecks import merge_phase_spans
+from src.plots_nb04 import (
+    MODEL_ORDER,
+    MODEL_PALETTE,
+    TRAINED_MODEL_ORDER,
+    compute_episode_lead_times,
+    select_full_day_window,
+)
+from src.train import _find_clean_episodes
 
 
-def apply_paper_style() -> None:
+def _style() -> None:
     plt.rcParams.update(
         {
+            "font.size": 9.8,
+            "axes.titlesize": 11,
+            "axes.titleweight": "bold",
+            "axes.labelsize": 9.8,
+            "legend.fontsize": 8.6,
+            "xtick.labelsize": 8.8,
+            "ytick.labelsize": 8.8,
+            "figure.dpi": 300,
+            "savefig.dpi": 300,
             "axes.spines.top": False,
             "axes.spines.right": False,
-            "axes.edgecolor": "#CBD5E1",
-            "grid.color": "#E2E8F0",
-            "grid.linestyle": "--",
-            "grid.linewidth": 0.7,
-            "savefig.dpi": 300,
-            "figure.dpi": 115,
-            "font.size": 10,
+            "axes.edgecolor": "#334155",
+            "axes.linewidth": 0.9,
         }
     )
 
 
-def _save_and_show(fig: plt.Figure, save_path: Path) -> None:
-    save_path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(save_path, dpi=300, bbox_inches="tight")
-    plt.show()
-    print(f"Đã lưu biểu đồ: {save_path.name}")
+def _finalize(fig: plt.Figure, out_path: str | Path, show: bool = True) -> Path:
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out, bbox_inches="tight")
+    if show:
+        plt.show()
+    plt.close(fig)
+    return out
 
 
-def _bin_fd(data_tr: np.ndarray, bin_width: float = 0.01, min_cnt: int = 200):
-    fl = data_tr[:, :, 0].ravel()
-    oc = data_tr[:, :, 1].ravel()
-    sp = data_tr[:, :, 2].ravel()
-    edges = np.arange(0.0, 0.42 + bin_width, bin_width)
-    bc, bq, bv = [], [], []
-    for k in range(len(edges) - 1):
-        m = (oc >= edges[k]) & (oc < edges[k + 1])
-        if int(m.sum()) >= min_cnt:
-            bc.append(0.5 * (edges[k] + edges[k + 1]))
-            bq.append(float(fl[m].mean()))
-            bv.append(float(sp[m].mean()))
-    return np.array(bc), np.array(bq), np.array(bv)
+def plot_zeroshot_vs_local(
+    zs_df: pd.DataFrame,
+    local_df: pd.DataFrame,
+    out_path: str | Path,
+    show: bool = True,
+) -> Path:
+    """
+    2x2 horizontal Dumbbell plot comparing Zero-Shot (PEMS08 -> PEMS04, 0-epoch) vs. Local PEMS04
+    training at the 30-min horizon across the 4 early-warning metrics:
+    (a) Episode DR%, (b) FAR%, (c) Mean Lead-Time, (d) Overall F1 (All F1).
+    """
+    _style()
+    combined = pd.concat([zs_df, local_df], ignore_index=True)
+    combined = combined[combined["Model"] != "Persistence"].copy()
+    models = [m for m in TRAINED_MODEL_ORDER if m in set(combined["Model"].unique())]
 
+    sub = combined[combined["Horizon_min"] == 30]
+    fig, axes = plt.subplots(2, 2, figsize=(14.2, 7.6), sharey=True)
+    y = np.arange(len(models))
 
-def plot_pems04_vs_pems08_thresholds(
-    data08_tr: np.ndarray,
-    th08: CongestionThresholds,
-    data04_tr: np.ndarray,
-    th04: CongestionThresholds,
-    save_path: Path,
-) -> None:
-    """Hình 1 (1×2): So sánh Biểu đồ cơ bản Q(o) và V(o) thuần trên Train (60%) của PEMS08 vs. PEMS04."""
-    fig, axes = plt.subplots(1, 2, figsize=(15.2, 5.2))
-    bc8, bq8, bv8 = _bin_fd(data08_tr)
-    bc4, bq4, bv4 = _bin_fd(data04_tr)
+    max_far = max(float(sub["FAR_pct"].max()) * 1.24, 1.95)
+    max_lt = max(float(sub["Mean_Lead_min"].max()) * 1.20, 24.5)
+    min_f1 = max(0.68, float(sub["All_F1"].min()) - 0.03)
+    max_f1 = min(0.92, float(sub["All_F1"].max()) + 0.035)
 
-    ax = axes[0]
-    ax.grid(True, alpha=0.65)
-    ax.plot(bc8, bq8, color=PAL["navy"], lw=2.4, marker="o", ms=3.5, label=f"PEMS08 Train (o_sat = {th08.o_sat:.4f})")
-    ax.plot(bc4, bq4, color=PAL["coral"], lw=2.4, ls="--", marker="s", ms=3.5, label=f"PEMS04 Train (o_sat = {th04.o_sat:.4f})")
-    ax.axvline(th08.o_sat, color=PAL["navy"], ls=":", lw=1.4)
-    ax.axvline(th04.o_sat, color=PAL["coral"], ls=":", lw=1.4)
-    ax.annotate(
-        f"PEMS04 tự hạ o_sat\n{th08.o_sat:.4f} → {th04.o_sat:.4f}",
-        xy=(th04.o_sat, 415),
-        xytext=(0.24, 510),
-        fontsize=8.4,
-        fontweight="bold",
-        color=PAL["coral"],
-        ha="center",
-        bbox=dict(boxstyle="round,pad=0.30", fc="white", ec=PAL["coral"], lw=0.9),
-        arrowprops=dict(arrowstyle="->", color=PAL["coral"], lw=1.2),
-    )
-    ax.set_xlim(0, 0.42)
-    ax.set_ylim(0, 580)
-    ax.set_xlabel("Độ chiếm dụng (Occupancy)")
-    ax.set_ylabel("Lưu lượng TB Q(o) (xe / 5 phút)")
-    ax.set_title("(A) Biểu đồ cơ bản Q(o) thuần Train: Tự hiệu chuẩn o_sat", fontweight="bold")
-    ax.legend(frameon=True, facecolor="white", edgecolor=PAL["grid"], loc="lower right", fontsize=8.4)
-
-    ax = axes[1]
-    ax.grid(True, alpha=0.65)
-    ax.plot(bc8, bv8, color=PAL["navy"], lw=2.4, marker="o", ms=3.5, label=f"PEMS08 Train (v_cong = {th08.v_cong:.2f} mph)")
-    ax.plot(bc4, bv4, color=PAL["coral"], lw=2.4, ls="--", marker="s", ms=3.5, label=f"PEMS04 Train (v_cong = {th04.v_cong:.2f} mph)")
-    ax.axhline(th08.v_cong, color=PAL["navy"], ls=":", lw=1.2, alpha=0.8)
-    ax.axhline(th04.v_cong, color=PAL["coral"], ls="-.", lw=1.2, alpha=0.8)
-    ax.axvline(th04.o_sat, color=PAL["coral"], ls=":", lw=1.3)
-    ax.axvline(th08.o_sat, color=PAL["navy"], ls=":", lw=1.3)
-    ax.text(
-        0.39,
-        th04.v_cong + 2.5,
-        f"FHWA <60% FFS đồng nhất:\nPEMS08 = {th08.v_cong:.2f} | PEMS04 = {th04.v_cong:.2f} mph",
-        ha="right",
-        va="bottom",
-        fontsize=8.2,
-        color=PAL["slate"],
-        bbox=dict(boxstyle="round,pad=0.28", fc="#F8FAFC", ec=PAL["grid"]),
-    )
-    ax.set_xlim(0, 0.42)
-    ax.set_ylim(12, 74)
-    ax.set_xlabel("Độ chiếm dụng (Occupancy)")
-    ax.set_ylabel("Vận tốc TB V(o) (mph)")
-    ax.set_title("(B) Đường V(o) & Ranh giới tắc nghẽn tự thích nghi giữa 2 bản đồ", fontweight="bold")
-    ax.legend(frameon=True, facecolor="white", edgecolor=PAL["grid"], loc="upper right", fontsize=8.4)
-
-    fig.tight_layout(w_pad=2.2)
-    _save_and_show(fig, save_path)
-
-
-def plot_pems04_ablation_mae(
-    ablation04_df: pd.DataFrame,
-    histories04: Dict[str, Dict[str, List[float]]],
-    save_path: Path,
-) -> None:
-    """Hình 2 (2×2): Đối chứng 6 cấu hình đặc trưng huấn luyện độc lập trên PEMS04 (đối xứng 1-1 với NB04)."""
-    fig, axes = plt.subplots(2, 2, figsize=(15.4, 9.2))
-    cfgs = ablation04_df["Cấu hình"].tolist()
-    short_lbls = [c.replace("Base + Nhóm ", "+G").replace(" (", "\n(") for c in cfgs]
-    x = np.arange(len(cfgs))
-    bar_cols = ["#CBD5E1", PAL["purple"], PAL["blue"], PAL["teal"], PAL["amber"], PAL["navy"]]
-
-    # (A) MAE Speed
-    ax = axes[0, 0]
-    ax.grid(axis="y", alpha=0.65)
-    ax.set_axisbelow(True)
-    vals = ablation04_df["MAE Speed (mph)"].to_numpy()
-    bars = ax.bar(x, vals, width=0.60, color=bar_cols[: len(cfgs)], edgecolor="#64748B", lw=0.6)
-    base_v = vals[1]
-    for i, (b, v) in enumerate(zip(bars, vals)):
-        delta = (v - base_v) / base_v * 100.0
-        tag = f"{v:.3f}\n({delta:+.1f}%)" if i >= 2 else f"{v:.3f}"
-        ax.text(
-            b.get_x() + b.get_width() / 2,
-            v + (vals.max() - vals.min()) * 0.04 + 0.015,
-            tag,
-            ha="center",
-            va="bottom",
-            fontsize=8.0,
-            fontweight="bold" if i == len(vals) - 1 else "normal",
-            color=PAL["navy"] if i == len(vals) - 1 else PAL["slate"],
-            bbox=dict(boxstyle="square,pad=0.05", fc="white", ec="none", alpha=0.85),
-        )
-    ax.axhline(base_v, color=PAL["purple"], ls="--", lw=1.0, alpha=0.75)
-    ax.set_ylim(max(0.0, vals.min() * 0.88), vals.max() * 1.12)
-    ax.set_xticks(x, short_lbls, fontsize=8.4)
-    ax.set_ylabel("PEMS04 Test MAE Speed (mph) — TB 5–60p")
-    ax.set_title("(A) Sai số Vận tốc toàn mạng trên PEMS04 (MAE Speed)", fontweight="bold")
-
-    # (B) Normalized Std-MAE
-    ax = axes[0, 1]
-    ax.grid(axis="y", alpha=0.65)
-    ax.set_axisbelow(True)
-    vals_s = ablation04_df["Std-MAE (3 biến)"].to_numpy()
-    bars_s = ax.bar(x, vals_s, width=0.60, color=bar_cols[: len(cfgs)], edgecolor="#64748B", lw=0.6)
-    base_s = vals_s[1]
-    for i, (b, v) in enumerate(zip(bars_s, vals_s)):
-        delta = (v - base_s) / base_s * 100.0
-        tag = f"{v:.4f}\n({delta:+.1f}%)" if i >= 2 else f"{v:.4f}"
-        ax.text(
-            b.get_x() + b.get_width() / 2,
-            v + (vals_s.max() - vals_s.min()) * 0.04 + 0.001,
-            tag,
-            ha="center",
-            va="bottom",
-            fontsize=8.0,
-            fontweight="bold" if i == len(vals_s) - 1 else "normal",
-            color=PAL["navy"] if i == len(vals_s) - 1 else PAL["slate"],
-            bbox=dict(boxstyle="square,pad=0.05", fc="white", ec="none", alpha=0.85),
-        )
-    ax.axhline(base_s, color=PAL["purple"], ls="--", lw=1.0, alpha=0.75)
-    ax.set_ylim(max(0.0, vals_s.min() * 0.88), vals_s.max() * 1.12)
-    ax.set_xticks(x, short_lbls, fontsize=8.4)
-    ax.set_ylabel("PEMS04 Test Std-MAE (trung bình chuẩn hóa 3 biến)")
-    ax.set_title("(B) Sai số tổng hợp 3 biến trên PEMS04 (% so với Base)", fontweight="bold")
-
-    # (C) Bottleneck stations Speed MAE
-    ax = axes[1, 0]
-    ax.grid(axis="y", alpha=0.65)
-    ax.set_axisbelow(True)
-    vals_c = ablation04_df["MAE Speed Điểm nghẽn (mph)"].to_numpy()
-    bars_c = ax.bar(x, vals_c, width=0.60, color=bar_cols[: len(cfgs)], edgecolor="#64748B", lw=0.6)
-    base_c = vals_c[1]
-    for i, (b, v) in enumerate(zip(bars_c, vals_c)):
-        delta = (v - base_c) / base_c * 100.0
-        tag = f"{v:.3f}\n({delta:+.1f}%)" if i >= 2 else f"{v:.3f}"
-        ax.text(
-            b.get_x() + b.get_width() / 2,
-            v + (vals_c.max() - vals_c.min()) * 0.04 + 0.015,
-            tag,
-            ha="center",
-            va="bottom",
-            fontsize=8.0,
-            fontweight="bold" if i == len(vals_c) - 1 else "normal",
-            color=PAL["coral"] if i == len(vals_c) - 1 else PAL["slate"],
-            bbox=dict(boxstyle="square,pad=0.05", fc="white", ec="none", alpha=0.85),
-        )
-    ax.axhline(base_c, color=PAL["purple"], ls="--", lw=1.0, alpha=0.75)
-    ax.set_ylim(max(0.0, vals_c.min() * 0.88), vals_c.max() * 1.12)
-    ax.set_xticks(x, short_lbls, fontsize=8.4)
-    ax.set_ylabel("PEMS04 Test MAE Speed tại Điểm nghẽn (mph)")
-    ax.set_title("(C) Sai số Vận tốc trên 155 trạm Điểm nghẽn PEMS04 (thuần Train)", fontweight="bold")
-
-    # (D) Validation L1 learning curves
-    ax = axes[1, 1]
-    ax.grid(True, alpha=0.65)
-    for cname, col, ls, mk in [
-        ("Raw (3)", PAL["muted"], "--", "o"),
-        ("Base (7)", PAL["purple"], "-.", "s"),
-        ("Full (14)", PAL["navy"], "-", "^"),
-    ]:
-        if cname in histories04 and len(histories04[cname].get("val_loss", [])) > 0:
-            vl = histories04[cname]["val_loss"]
-            ep = np.arange(1, len(vl) + 1)
-            ax.plot(ep, vl, color=col, ls=ls, lw=2.1, marker=mk, ms=4.0, label=f"{cname} (best={min(vl):.4f})")
-    ax.set_xlabel("Epoch huấn luyện trên PEMS04")
-    ax.set_ylabel("Validation L1 Loss (Std-MAE)")
-    ax.set_title("(D) Quá trình hội tụ Validation L1 Loss trên PEMS04 (SEED = 42)", fontweight="bold")
-    ax.legend(frameon=True, facecolor="white", edgecolor=PAL["grid"], fontsize=8.4)
-
-    fig.tight_layout(w_pad=2.4, h_pad=2.6)
-    _save_and_show(fig, save_path)
-
-
-def plot_cross_map_pfi_and_attention(
-    grp08_df: pd.DataFrame,
-    grp04_df: pd.DataFrame,
-    attn04_res: Dict[str, object],
-    save_path: Path,
-) -> None:
-    """Hình 3 (1×2): Đối chiếu PFI 4 nhóm đặc trưng giữa PEMS08 vs. PEMS04 & Chú ý GATv2 trên PEMS04."""
-    fig, axes = plt.subplots(1, 2, figsize=(15.6, 5.4))
-
-    ax = axes[0]
-    ax.grid(axis="x", alpha=0.65)
-    ax.set_axisbelow(True)
-    order_grps = [
-        "Nhóm 2 — Liên kết đa biến",
-        "Nhóm 1 — Dao động khử dốc",
-        "Nhóm 3 — Độ dốc có dấu",
-        "Nhóm 4 — STID (Chu kỳ thời gian)",
+    specs = [
+        (axes[0, 0], "Episode_DR_pct", "(a) PEMS04 (30m): Episode Detection Rate (%)", "Episode DR (%)", (-4, 109)),
+        (axes[0, 1], "FAR_pct", "(b) PEMS04 (30m): False Alarm Rate (%)", "FAR (%)", (-0.12, max_far)),
+        (axes[1, 0], "Mean_Lead_min", "(c) PEMS04 (30m): Mean Lead-Time (min)", "Mean Lead-Time (min)", (8.5, max_lt)),
+        (axes[1, 1], "All_F1", "(d) PEMS04 (30m): Overall Classification F1", "All F1", (min_f1, max_f1)),
     ]
-    m08 = grp08_df.set_index("group")["delta_std_mae"].to_dict()
-    m04 = grp04_df.set_index("group")["delta_std_mae"].to_dict()
-    v08 = [float(m08.get(g, 0.0)) for g in order_grps]
-    v04 = [float(m04.get(g, 0.0)) for g in order_grps]
 
-    y = np.arange(len(order_grps))
-    h = 0.35
-    b8 = ax.barh(y + h / 2, v08, height=h, color=PAL["navy"], alpha=0.90, label="PEMS08 (170 trạm, NB04)")
-    b4 = ax.barh(y - h / 2, v04, height=h, color=PAL["coral"], alpha=0.88, label="PEMS04 (307 trạm, NB05)")
-    xmax = max(max(v08), max(v04))
-    for bars, col in [(b8, PAL["navy"]), (b4, PAL["coral"])]:
-        for bar in bars:
-            w_val = bar.get_width()
-            ax.text(w_val + xmax * 0.02, bar.get_y() + bar.get_height() / 2, f"+{w_val:.4f}", va="center", fontsize=8.1, fontweight="bold", color=col)
-    ax.set_yticks(y, [g.replace(" — ", "\n") for g in order_grps], fontsize=8.8)
-    ax.set_xlim(0, xmax * 1.28)
-    ax.set_xlabel("Mức tăng Std-MAE khi xáo trộn nhóm (ΔStd-MAE)")
-    ax.set_title("(A) Tính nhất quán của 4 nhóm đặc trưng: PEMS08 vs. PEMS04", fontweight="bold")
-    ax.legend(frameon=True, facecolor="white", edgecolor=PAL["grid"], loc="lower right", fontsize=8.4)
+    for ax, metric, title, xlabel, xlim in specs:
+        zs_vals = [float(sub[(sub["Model"] == m) & (sub["Regime"] == "Zero-Shot")][metric].iloc[0]) for m in models]
+        loc_vals = [float(sub[(sub["Model"] == m) & (sub["Regime"] == "Local")][metric].iloc[0]) for m in models]
+        x_span = xlim[1] - xlim[0]
+        pad = x_span * 0.022
 
-    ax = axes[1]
-    sm = attn04_res["summary_means"]
-    cats = ["Self\n(Bản thân)", "In\n(Thượng nguồn)", "Out\n(Hạ nguồn dội ngược)"]
-    norm_v = [sm["self_normal"], sm["in_normal"], sm["out_normal"]]
-    cong_v = [sm["self_pre_cong"], sm["in_pre_cong"], sm["out_pre_cong"]]
-    xc = np.arange(3)
-    w = 0.34
-    ax.grid(axis="y", alpha=0.65)
-    ax.set_axisbelow(True)
-    b1 = ax.bar(xc - w / 2, norm_v, width=w, color="#CBD5E1", edgecolor="#94A3B8", lw=0.6, label="Bình thường (C = 0)")
-    b2 = ax.bar(xc + w / 2, cong_v, width=w, color=PAL["coral"], alpha=0.90, label="Tiền tắc / Sắp tắc (C = 1)")
-    for b in list(b1) + list(b2):
-        ax.text(b.get_x() + b.get_width() / 2, b.get_height() + 0.012, f"{b.get_height():.3f}", ha="center", va="bottom", fontsize=8.4, fontweight="bold")
-    ax.set_xticks(xc, cats)
-    ax.set_ylim(0, max(norm_v + cong_v) * 1.24)
-    ax.set_ylabel("Tổng trọng số chú ý cạnh TB (∑α_ij)")
-    ax.set_title(f"(B) Phân bổ chú ý GATv2 trên PEMS04 ({len(attn04_res['bn_summary_df'])} trạm điểm nghẽn)", fontweight="bold")
-    ax.legend(frameon=False, loc="upper right", fontsize=8.4)
+        # Subtle background band for Asymmetric Pinball models (idx 2..4)
+        ax.axhspan(1.5, len(models) - 0.45, color="#EFF6FF", alpha=0.45, zorder=0)
+        ax.axhline(1.5, color="#94A3B8", linestyle=":", linewidth=1.1, zorder=1)
 
-    fig.tight_layout(w_pad=2.4)
-    _save_and_show(fig, save_path)
+        for yi, (zv, lv) in enumerate(zip(zs_vals, loc_vals)):
+            ax.plot([zv, lv], [yi, yi], color="#64748B", linewidth=2.2, alpha=0.75, zorder=2)
+            fmt = f"{zv:.3f}" if metric == "All_F1" else (f"{zv:.2f}" if metric == "FAR_pct" else f"{zv:.1f}")
+            fmt_l = f"{lv:.3f}" if metric == "All_F1" else (f"{lv:.2f}" if metric == "FAR_pct" else f"{lv:.1f}")
+
+            if zv <= lv:
+                ax.text(zv - pad, yi, fmt, ha="right", va="center", fontsize=8.0, color="#B45309", fontweight="bold")
+                ax.text(lv + pad, yi, fmt_l, ha="left", va="center", fontsize=8.0, color="#1E3A8A", fontweight="bold")
+            else:
+                ax.text(lv - pad, yi, fmt_l, ha="right", va="center", fontsize=8.0, color="#1E3A8A", fontweight="bold")
+                ax.text(zv + pad, yi, fmt, ha="left", va="center", fontsize=8.0, color="#B45309", fontweight="bold")
+
+        ax.scatter(
+            zs_vals, y, s=95, color="#F59E0B", edgecolor="#78350F", linewidth=0.9,
+            zorder=4, label="Zero-Shot (PEMS08 -> PEMS04, 0-epoch)",
+        )
+        ax.scatter(
+            loc_vals, y, s=95, marker="D", color="#1D4ED8", edgecolor="#1E3A8A", linewidth=0.9,
+            zorder=5, label="Local (PEMS04 Train)",
+        )
+
+        ax.set_yticks(y)
+        ax.set_yticklabels(models, fontsize=9.2)
+        ax.set_title(title)
+        ax.set_xlabel(xlabel)
+        ax.set_xlim(*xlim)
+        ax.set_ylim(-0.55, len(models) - 0.45)
+        ax.grid(axis="x", alpha=0.25, linestyle="--")
+
+    axes[0, 0].invert_yaxis()
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 1.035), ncol=2, frameon=False, fontsize=9.4)
+    fig.tight_layout(h_pad=1.8, w_pad=1.4)
+    return _finalize(fig, out_path, show=show)
 
 
-def plot_final_cross_map_synthesis(
-    ablation08_df: pd.DataFrame,
-    ablation04_df: pd.DataFrame,
-    horizon_curves04: Dict[str, Dict[str, np.ndarray]],
-    cong04_df: pd.DataFrame,
-    save_path: Path,
-) -> None:
-    """Hình 4 (1×3): Tổng kết đối chứng công bằng PEMS08 vs. PEMS04 (% giảm Std-MAE, tầm 5p→60p & F1 phụ)."""
-    fig, axes = plt.subplots(1, 3, figsize=(16.4, 5.1))
+def plot_cross_city_summary(
+    bench_p8: pd.DataFrame,
+    zs_p4: pd.DataFrame,
+    loc_p4: pd.DataFrame,
+    out_path: str | Path,
+    show: bool = True,
+) -> Path:
+    """2x2 horizon line comparison on PEMS04: Zero-Shot (0-epoch) vs. Local Training across DR% and FAR%."""
+    _style()
+    panels = [
+        ("PEMS04: Zero-Shot (PEMS08 -> PEMS04, 0-epoch)", zs_p4),
+        ("PEMS04: Local Training (PEMS04 Train)", loc_p4),
+    ]
+    models = TRAINED_MODEL_ORDER
+    horizons = [15, 30, 60]
+    x = np.arange(len(horizons))
 
-    # (A) % Std-MAE reduction vs Raw (3) across PEMS08 vs PEMS04
+    fig, axes = plt.subplots(2, 2, figsize=(13.2, 7.2), sharex="col", sharey="row")
+    for col_i, (title, df) in enumerate(panels):
+        for row_i, (metric, ylab) in enumerate([("Episode_DR_pct", "Episode DR (%)"), ("FAR_pct", "False Alarm Rate (%)")]):
+            ax = axes[row_i, col_i]
+            for m_name in models:
+                sub = df[df["Model"] == m_name].set_index("Horizon_min").reindex(horizons)
+                vals = sub[metric].to_numpy(dtype=float)
+                is_l1 = "(L1)" in m_name
+                ax.plot(
+                    x,
+                    vals,
+                    marker="s" if is_l1 else "o",
+                    markersize=5.8 if is_l1 else 6.8,
+                    linestyle="--" if is_l1 else "-",
+                    linewidth=1.8 if is_l1 else 2.4,
+                    color=MODEL_PALETTE[m_name],
+                    label=m_name,
+                    zorder=3 if is_l1 else 4,
+                )
+
+                if m_name in ("BiDiff-GRU (Pinball)", "GBDT-2Way (Pinball)"):
+                    for xi, v in zip(x, vals):
+                        fmt = f"{v:.2f}" if metric == "FAR_pct" else f"{v:.1f}"
+                        dx = 0.0
+                        if metric == "Episode_DR_pct":
+                            if col_i == 0:
+                                dy = 4.8 if m_name == "GBDT-2Way (Pinball)" else -6.2
+                            else:
+                                dy = 4.8 if m_name == "BiDiff-GRU (Pinball)" else -6.2
+                        else:
+                            if col_i == 0:
+                                if xi == 0:
+                                    if m_name == "GBDT-2Way (Pinball)":
+                                        dx, dy = -0.08, 0.03
+                                    else:
+                                        dy = -0.16
+                                else:
+                                    dy = -0.16 if m_name == "GBDT-2Way (Pinball)" else -0.16
+                                    if m_name == "BiDiff-GRU (Pinball)":
+                                        dx, dy = (0.14, -0.04) if xi == 1 else (0.08, -0.14)
+                            else:
+                                if xi == 0:
+                                    dy = 0.16 if m_name == "BiDiff-GRU (Pinball)" else -0.16
+                                elif xi == 1:
+                                    dy = 0.15 if m_name == "BiDiff-GRU (Pinball)" else -0.16
+                                else:
+                                    dy = -0.16 if m_name == "GBDT-2Way (Pinball)" else 0.0
+                                    if m_name == "BiDiff-GRU (Pinball)":
+                                        dx, dy = 0.08, -0.13
+                        ax.text(xi + dx, v + dy, fmt, ha="center", va="center", fontsize=7.8, fontweight="bold", color=MODEL_PALETTE[m_name])
+                elif is_l1:
+                    v_last = vals[-1]
+                    fmt = f"{v_last:.2f}" if metric == "FAR_pct" else f"{v_last:.1f}"
+                    if metric == "Episode_DR_pct":
+                        dy_l1 = 4.2 if (col_i == 0 and m_name == "GBDT-2Way (L1)") or (col_i == 1 and m_name == "BiDiff-GRU (L1)") else -5.2
+                    else:
+                        dy_l1 = 0.11 if m_name == "GBDT-2Way (L1)" else -0.04
+                    ax.text(x[-1] + 0.06, v_last + dy_l1, fmt, ha="left", va="center", fontsize=7.5, color="#475569")
+
+            ax.grid(True, alpha=0.25, linestyle="--")
+            ax.set_xlim(-0.26, len(horizons) - 0.65)
+            if row_i == 0:
+                ax.set_title(title)
+                ax.set_ylim(0, 106)
+            else:
+                ax.set_ylim(-0.05, 2.55)
+                ax.set_xticks(x)
+                ax.set_xticklabels([f"{h} min" for h in horizons])
+                ax.set_xlabel("Prediction Horizon")
+            if col_i == 0:
+                ax.set_ylabel(ylab)
+
+    axes[0, 0].text(
+        0.03, 0.50, "Persistence baseline: Episode DR = 0.0%, FAR = 0.0%",
+        transform=axes[0, 0].transAxes, ha="left", va="center",
+        fontsize=7.8, color="#64748B", style="italic",
+        bbox=dict(boxstyle="round,pad=0.25", facecolor="#F8FAFC", edgecolor="#CBD5E1", lw=0.7),
+    )
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 1.04), ncol=5, frameon=False, columnspacing=1.2)
+    fig.tight_layout(h_pad=1.6, w_pad=1.4)
+    return _finalize(fig, out_path, show=show)
+
+
+def plot_pems04_zeroshot_vs_local_forecast(
+    true_raw: np.ndarray,
+    pred_zs_gbdt: np.ndarray,
+    pred_loc_gbdt: np.ndarray,
+    pred_loc_bidiff: np.ndarray,
+    h_sust_t30: np.ndarray,
+    sample_times: np.ndarray,
+    h_curr: np.ndarray,
+    node_idx: int,
+    v_hd: float,
+    o_sat: float,
+    out_path: str | Path,
+    step_offset: int = 5,
+    show: bool = True,
+) -> Path:
+    """
+    Full 24-hour physical forecast trajectory on PEMS04 bottleneck station comparing
+    Actual Speed & Occupancy against Zero-Shot (0-epoch) and Local retrained Pinball forecasts.
+    """
+    _style()
+    s0, s1 = select_full_day_window(h_curr, sample_times, node_idx, day_steps=288)
+    t_hr = np.arange(s1 - s0) * 5.0 / 60.0
+    half_step = 0.5 * (t_hr[1] - t_hr[0]) if len(t_hr) > 1 else 0.04
+    hd_spans = merge_phase_spans(t_hr, h_sust_t30[s0:s1] == 1, half_step)
+
+    fig, axes = plt.subplots(2, 1, figsize=(14.0, 6.8), sharex=True)
+    for ax in axes:
+        for a, b in hd_spans:
+            ax.axvspan(a, b, color="#FEE2E2", alpha=0.65, label="Actual High-Density Period")
+        ax.grid(axis="y", alpha=0.25, linestyle="--")
+
+    # Speed
     ax = axes[0]
-    ax.grid(axis="y", alpha=0.65)
-    ax.set_axisbelow(True)
-    cfgs_sub = ablation08_df["Cấu hình"].tolist()[1:]  # Base(7), +G1, +G2, +G3, Full(14)
-    short_c = [c.replace("Base + Nhóm ", "+G").replace(" (", "\n(") for c in cfgs_sub]
-    r08 = float(ablation08_df.loc[ablation08_df["Cấu hình"] == "Raw (3)", "Std-MAE (3 biến)"].iloc[0])
-    r04 = float(ablation04_df.loc[ablation04_df["Cấu hình"] == "Raw (3)", "Std-MAE (3 biến)"].iloc[0])
-    g08 = [-(float(ablation08_df.loc[ablation08_df["Cấu hình"] == c, "Std-MAE (3 biến)"].iloc[0]) - r08) / r08 * 100.0 for c in cfgs_sub]
-    g04 = [-(float(ablation04_df.loc[ablation04_df["Cấu hình"] == c, "Std-MAE (3 biến)"].iloc[0]) - r04) / r04 * 100.0 for c in cfgs_sub]
+    ax.plot(t_hr, true_raw[s0:s1, step_offset, node_idx, 2], color="#0F172A", lw=1.9, label="Actual Speed (t+30m)", zorder=4)
+    ax.plot(t_hr, pred_zs_gbdt[s0:s1, step_offset, node_idx, 2], color="#F59E0B", ls="--", lw=1.7, label="GBDT-2Way (Pinball) Zero-Shot [0-epoch]", zorder=3)
+    ax.plot(t_hr, pred_loc_gbdt[s0:s1, step_offset, node_idx, 2], color=MODEL_PALETTE["GBDT-2Way (Pinball)"], lw=1.6, label="GBDT-2Way (Pinball) Local", zorder=4)
+    ax.plot(t_hr, pred_loc_bidiff[s0:s1, step_offset, node_idx, 2], color=MODEL_PALETTE["BiDiff-GRU (Pinball)"], lw=1.6, alpha=0.92, label="BiDiff-GRU (Pinball) Local", zorder=4)
+    ax.axhline(v_hd, color="#991B1B", ls=":", lw=1.4, label=f"$v_{{\\mathrm{{hd}}}} = {v_hd:.2f}$ mph")
+    ax.set_ylabel("Speed (mph)")
+    ax.set_title(f"PEMS04 Bottleneck Station N{node_idx}: 24-Hour Physical Forecast (Zero-Shot vs. Local, 30-min Horizon)", pad=34)
 
-    x = np.arange(len(cfgs_sub))
-    w = 0.36
-    b8 = ax.bar(x - w / 2, g08, width=w, color=PAL["navy"], alpha=0.90, label="PEMS08 (170 trạm)")
-    b4 = ax.bar(x + w / 2, g04, width=w, color=PAL["coral"], alpha=0.88, label="PEMS04 (307 trạm)")
-    ymax_g = max(max(g08), max(g04))
-    for i, (bar8, bar4) in enumerate(zip(b8, b4)):
-        fw = "bold" if i == len(cfgs_sub) - 1 else "normal"
-        ax.text(bar8.get_x() + bar8.get_width() / 2, bar8.get_height() + ymax_g * 0.025, f"-{bar8.get_height():.1f}%", ha="center", va="bottom", fontsize=7.5, fontweight=fw, color=PAL["navy"])
-        ax.text(bar4.get_x() + bar4.get_width() / 2, bar4.get_height() + ymax_g * 0.025, f"-{bar4.get_height():.1f}%", ha="center", va="bottom", fontsize=7.5, fontweight=fw, color=PAL["coral"])
-    ax.set_xticks(x, short_c, fontsize=8.0)
-    ax.set_ylim(0, ymax_g * 1.24)
-    ax.set_ylabel("Mức giảm Test Std-MAE so với Raw (3) (%)")
-    ax.set_title("(A) Mức giảm Std-MAE lặp lại trên cả 2 thành phố", fontweight="bold")
-    ax.legend(frameon=False, loc="upper left", fontsize=8.2)
-
-    # (B) PEMS04 MAE Speed across 5..60m: Raw(3) vs Base(7) vs Full(14) (+ Zero-Shot Full 14)
+    # Occupancy
     ax = axes[1]
-    ax.grid(True, alpha=0.65)
-    steps_min = np.arange(1, 13) * 5
-    for cname, col, ls, mk in [
-        ("Zero-Shot Full (14)", PAL["amber"], ":", "d"),
-        ("Raw (3)", PAL["muted"], "--", "o"),
-        ("Base (7)", PAL["purple"], "-.", "s"),
-        ("Full (14)", PAL["navy"], "-", "^"),
-    ]:
-        if cname in horizon_curves04:
-            ax.plot(steps_min, horizon_curves04[cname]["mae_speed"], color=col, ls=ls, lw=2.3 if cname == "Full (14)" else 1.9, marker=mk, ms=4.0, label=cname)
-    ax.set_xticks([5, 15, 30, 45, 60])
-    ax.set_xlabel("Tầm dự báo tương lai Δt (phút)")
-    ax.set_ylabel("PEMS04 Test MAE Speed (mph)")
-    ax.set_title("(B) MAE Vận tốc PEMS04 qua 12 tầm dự báo", fontweight="bold")
-    ax.legend(frameon=True, facecolor="white", edgecolor=PAL["grid"], loc="upper left", fontsize=7.9)
+    ax.plot(t_hr, true_raw[s0:s1, step_offset, node_idx, 1], color="#0F172A", lw=1.9, label="Actual Occupancy (t+30m)", zorder=4)
+    ax.plot(t_hr, pred_zs_gbdt[s0:s1, step_offset, node_idx, 1], color="#F59E0B", ls="--", lw=1.7, label="GBDT-2Way (Pinball) Zero-Shot [0-epoch]", zorder=3)
+    ax.plot(t_hr, pred_loc_gbdt[s0:s1, step_offset, node_idx, 1], color=MODEL_PALETTE["GBDT-2Way (Pinball)"], lw=1.6, label="GBDT-2Way (Pinball) Local", zorder=4)
+    ax.plot(t_hr, pred_loc_bidiff[s0:s1, step_offset, node_idx, 1], color=MODEL_PALETTE["BiDiff-GRU (Pinball)"], lw=1.6, alpha=0.92, label="BiDiff-GRU (Pinball) Local", zorder=4)
+    ax.axhline(o_sat, color="#991B1B", ls=":", lw=1.4, label=f"$o_{{\\mathrm{{sat}}}} = {o_sat:.4f}$")
+    ax.set_ylabel("Occupancy (ratio)")
+    ax.set_xlabel("Time of Day (hours, 24-hour cycle)")
+    ax.set_xticks(np.arange(0, 25, 2))
+    ax.set_xticklabels([f"{h:02d}:00" for h in range(0, 25, 2)])
+    ax.set_xlim(0, min(24.0, float(t_hr[-1]) + 0.1))
 
-    # (C) Secondary congestion marking F1 on PEMS04 (Raw 3 vs Base 7 vs Full 14)
-    ax = axes[2]
-    ax.grid(axis="y", alpha=0.65)
-    ax.set_axisbelow(True)
-    xh = np.arange(len(cong04_df))
-    w3 = 0.25
-    for idx_c, (cname, col) in enumerate([("Raw (3)", "#CBD5E1"), ("Base (7)", PAL["purple"]), ("Full (14)", PAL["navy"])]):
-        vs = cong04_df[f"F1 {cname}"].to_numpy()
-        bars = ax.bar(xh + (idx_c - 1) * w3, vs, width=w3 * 0.94, color=col, edgecolor="#64748B", lw=0.5, label=cname)
-        for b, v in zip(bars, vs):
-            ax.text(b.get_x() + b.get_width() / 2, v + 0.014, f"{v:.3f}", ha="center", va="bottom", fontsize=7.5, fontweight="bold" if idx_c == 2 else "normal")
-    ax.set_xticks(xh, cong04_df["Tầm dự báo"].tolist())
-    vmax_f1 = cong04_df[[c for c in cong04_df.columns if c.startswith("F1 ")]].to_numpy().max()
-    ax.set_ylim(0, min(1.05, vmax_f1 * 1.22))
-    ax.set_ylabel("F1-Score đánh dấu tắc (ngưỡng Train PEMS04)")
-    ax.set_title("(C) Đánh giá phụ: Đánh dấu tắc nghẽn PEMS04", fontweight="bold")
-    ax.legend(frameon=False, loc="upper right", fontsize=8.1)
+    for ax in axes:
+        h, l = ax.get_legend_handles_labels()
+        uniq = dict(zip(l, h))
+        ax.legend(uniq.values(), uniq.keys(), frameon=False, ncol=3, loc="upper center", bbox_to_anchor=(0.5, 1.19))
 
-    fig.tight_layout(w_pad=2.0)
-    _save_and_show(fig, save_path)
+    fig.tight_layout(h_pad=2.1)
+    return _finalize(fig, out_path, show=show)
+
+
+def plot_pems04_onset_transfer_timeline(
+    raw_p4: np.ndarray,
+    h_sust_full: np.ndarray,
+    sample_times: np.ndarray,
+    preds_compare: dict[str, np.ndarray],
+    alerts_compare: dict[str, np.ndarray],
+    node_idx: int,
+    v_hd: float,
+    o_sat: float,
+    out_path: str | Path,
+    show: bool = True,
+) -> Path:
+    """
+    Flipped 3-row presentation-grade 60-min Zero-Shot vs. Local onset case study on PEMS04:
+      (a) Top: Binary 60-min alert firing timeline across Zero-Shot & Local models.
+      (b) Middle: Speed forecast snapshot (12-step 60-min trajectory) issued at t_now = t_earliest.
+      (c) Bottom: Occupancy forecast snapshot (12-step 60-min trajectory) issued at t_now = t_earliest.
+    """
+    _style()
+    t2i = {int(t): idx for idx, t in enumerate(sample_times)}
+    pre_steps, post_steps = 18, 7  # -90m to +30m inclusive
+    w_idx = 2                       # 60-min horizon (12 steps)
+
+    all_clean_eps = _find_clean_episodes(h_sust_full, sample_times, clean_gap=12)
+    node_rates = h_sust_full.mean(axis=0)
+    top_nodes = [node_idx] + [int(n) for n in np.argsort(-node_rates)[:12] if int(n) != node_idx]
+    check_keys = ["GBDT-2Way (Zero-Shot)", "GBDT-2Way (Local)", "BiDiff-GRU (Local)", "BiDiff-GRU (Zero-Shot)"]
+
+    best_ep = None
+    for rank, cand_node in enumerate(top_nodes):
+        eps = [ep for ep in all_clean_eps if ep[1] == cand_node]
+        for t0, n in eps:
+            s_t0 = t2i.get(t0)
+            if s_t0 is None or s_t0 < pre_steps or s_t0 + post_steps > len(sample_times):
+                continue
+            stray_cnt = sum(int(alerts_compare[k][s_t0 - pre_steps : s_t0 - 12, n, w_idx].sum()) for k in check_keys)
+            l1_hits = int(alerts_compare["BiDiff-GRU (L1 Zero-Shot)"][s_t0 - 12 : s_t0, n, w_idx].sum())
+
+            leads = {}
+            for k in check_keys:
+                lt = 0
+                for t in range(t0 - 12, t0):
+                    si = t2i.get(t)
+                    if si is not None and alerts_compare[k][si, n, w_idx] == 1:
+                        lt = (t0 - t) * 5
+                        break
+                leads[k] = lt
+
+            if min(leads.values()) >= 15 and max(leads.values()) >= 35:
+                dur = 0
+                tt = t0
+                while tt < h_sust_full.shape[0] and h_sust_full[tt, n] == 1:
+                    dur += 1
+                    tt += 1
+                if dur >= 8:
+                    score = (
+                        stray_cnt,
+                        0 if l1_hits == 0 else 1,
+                        0 if rank == 0 else 1,
+                        abs(leads["BiDiff-GRU (Local)"] - 45) + abs(leads["GBDT-2Way (Zero-Shot)"] - 30),
+                        -dur,
+                    )
+                    if best_ep is None or score < best_ep[0]:
+                        best_ep = (score, t0, s_t0, cand_node)
+
+    if best_ep is not None:
+        _, t0, s_t0, node_idx = best_ep
+    else:
+        eps_fallback = [ep for ep in all_clean_eps if ep[1] == node_idx]
+        t0, _ = eps_fallback[len(eps_fallback) // 2]
+        s_t0 = t2i[t0]
+
+    strip_specs = [
+        ("BiDiff-GRU (L1 Zero-Shot)", MODEL_PALETTE["BiDiff-GRU (L1)"], "--", 1.6, "s", 3.8, 3),
+        ("BiDiff-GRU (Zero-Shot)", "#60A5FA", "-.", 2.0, "D", 4.1, 4),
+        ("GBDT-2Way (Zero-Shot)", "#F59E0B", "-.", 2.0, "D", 4.1, 4),
+        ("GBDT-2Way (Local)", MODEL_PALETTE["GBDT-2Way (Pinball)"], "-", 2.0, "o", 4.3, 4),
+        ("BiDiff-GRU (Local)", MODEL_PALETTE["BiDiff-GRU (Pinball)"], "-", 2.4, "o", 4.8, 5),
+    ]
+
+    hist_start = s_t0 - pre_steps
+    x_end_steps = s_t0 + (post_steps - 1)
+
+    earliest_hits = []
+    for lbl, *_ in strip_specs:
+        a_seq = alerts_compare[lbl][s_t0 - 12 : s_t0, node_idx, w_idx]
+        hits = np.where(a_seq == 1)[0]
+        if len(hits) > 0:
+            earliest_hits.append(float((hits[0] - 12) * 5.0))
+    t_earliest = min(earliest_hits) if earliest_hits else -45.0
+    s_now = s_t0 + int(t_earliest // 5)
+
+    rel_hist = (np.arange(hist_start, s_now + 1) - s_t0) * 5.0
+    rel_real = (np.arange(s_now, x_end_steps + 1) - s_t0) * 5.0
+    rel_fan = (np.arange(s_now, s_now + 13) - s_t0) * 5.0
+
+    obs_hist_spd = raw_p4[sample_times[hist_start : s_now + 1], node_idx, 2]
+    obs_real_spd = raw_p4[sample_times[s_now : x_end_steps + 1], node_idx, 2]
+    obs_hist_occ = raw_p4[sample_times[hist_start : s_now + 1], node_idx, 1]
+    obs_real_occ = raw_p4[sample_times[s_now : x_end_steps + 1], node_idx, 1]
+
+    fig, axes = plt.subplots(
+        3, 1, figsize=(13.4, 9.3), sharex=True,
+        gridspec_kw={"height_ratios": [1.08, 1.35, 1.28], "hspace": 0.44},
+    )
+    x_min, x_max = -90.0, max(30.0, float(rel_fan[-1]))
+
+    for ax in axes:
+        ax.axvspan(t_earliest, 0, color="#DCFCE7", alpha=0.45, zorder=0)
+        ax.axvspan(0, x_max, color="#FEE2E2", alpha=0.40, zorder=0)
+        ax.axvline(t_earliest, color="#15803D", ls="--", lw=1.45, zorder=2)
+        ax.axvline(0, color="#991B1B", ls="--", lw=1.45, zorder=2)
+
+    # (a) Top: 60-min Alert Timeline Strip
+    ax_tl = axes[0]
+    for yi, (lbl, col, *_) in enumerate(strip_specs):
+        a_seq = alerts_compare[lbl][hist_start : x_end_steps + 1, node_idx, w_idx]
+        active_t = rel_hist[0] + np.where(a_seq == 1)[0] * 5.0
+        if len(active_t) > 0:
+            ax_tl.scatter(active_t, np.full_like(active_t, yi, dtype=float), marker="s", s=66, color=col, edgecolor="white", lw=0.45, zorder=4)
+        pre_hits = active_t[(active_t >= -60) & (active_t < 0)]
+        if len(pre_hits) > 0:
+            first_m = float(pre_hits[0])
+            ax_tl.text(first_m - 2.8, yi, f"Early: {int(abs(first_m))} min", ha="right", va="center", fontsize=8.4, fontweight="bold", color=col if col != "#F59E0B" else "#B45309")
+        else:
+            ax_tl.text(-2.8, yi, "Missed onset", ha="right", va="center", fontsize=8.2, color="#64748B", style="italic")
+
+    ax_tl.set_yticks(range(len(strip_specs)))
+    ax_tl.set_yticklabels([s[0] for s in strip_specs], fontsize=8.8)
+    ax_tl.set_ylim(-0.6, len(strip_specs) - 0.4)
+    ax_tl.set_title(
+        f"(a) PEMS04 Station N{node_idx}: 60-min Binary Alert Firing Timeline (Zero-Shot vs. Local, $t_{{now}}={int(t_earliest)}$m)",
+        fontsize=10.4,
+        pad=8,
+    )
+    ax_tl.grid(axis="x", alpha=0.22, linestyle="--")
+
+    # (b) Middle: Speed Snapshot
+    ax_sp = axes[1]
+    ax_sp.plot(rel_hist, obs_hist_spd, color="#0F172A", lw=2.2, label=f"Observed History (to $t_{{now}}={int(t_earliest)}$m)", zorder=4)
+    ax_sp.plot(rel_real, obs_real_spd, color="#0F172A", ls=":", lw=2.0, label="Actual Future (Realized)", zorder=4)
+    for lbl, col, ls, lw, mk, ms, zo in strip_specs:
+        if lbl in preds_compare:
+            traj = np.concatenate([[obs_hist_spd[-1]], preds_compare[lbl][s_now, :, node_idx, 2]])
+            ax_sp.plot(rel_fan, traj, color=col, ls=ls, lw=lw, marker=mk, ms=ms, label=f"{lbl} 60m", zorder=zo)
+    ax_sp.axhline(v_hd, color="#64748B", ls=":", lw=1.35, label=f"$v_{{\\mathrm{{hd}}}}={v_hd:.2f}$ mph")
+    ax_sp.set_ylabel("Speed (mph)")
+    ax_sp.set_title(f"(b) Speed Forecast Snapshot Issued at $t_{{now}}={int(t_earliest)}$m (60-min Trajectory)", fontsize=10.2, pad=34)
+    ax_sp.legend(frameon=False, fontsize=7.8, ncol=4, loc="upper center", bbox_to_anchor=(0.5, 1.24))
+    ax_sp.grid(axis="y", alpha=0.25, linestyle="--")
+
+    # (c) Bottom: Occupancy Snapshot
+    ax_oc = axes[2]
+    ax_oc.plot(rel_hist, obs_hist_occ, color="#0F172A", lw=2.2, label="Observed History", zorder=4)
+    ax_oc.plot(rel_real, obs_real_occ, color="#0F172A", ls=":", lw=2.0, label="Actual Future", zorder=4)
+    for lbl, col, ls, lw, mk, ms, zo in strip_specs:
+        if lbl in preds_compare:
+            traj = np.concatenate([[obs_hist_occ[-1]], preds_compare[lbl][s_now, :, node_idx, 1]])
+            ax_oc.plot(rel_fan, traj, color=col, ls=ls, lw=lw, marker=mk, ms=ms, label=lbl, zorder=zo)
+    ax_oc.axhline(o_sat, color="#64748B", ls=":", lw=1.35, label=f"$o_{{\\mathrm{{sat}}}}={o_sat:.4f}$")
+    ax_oc.set_ylabel("Occupancy (ratio)")
+    ax_oc.set_xlim(x_min, x_max)
+    ax_oc.set_xlabel("Minutes Relative to Actual Congestion Onset (t = 0 min)")
+    ax_oc.set_title(f"(c) Occupancy Forecast Snapshot Issued at $t_{{now}}={int(t_earliest)}$m (60-min Trajectory)", fontsize=10.2, pad=30)
+    ax_oc.legend(frameon=False, fontsize=7.8, ncol=4, loc="upper center", bbox_to_anchor=(0.5, 1.21))
+    ax_oc.grid(axis="y", alpha=0.25, linestyle="--")
+
+    return _finalize(fig, out_path, show=show)

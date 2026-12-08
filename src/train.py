@@ -1,387 +1,430 @@
-"""PyTorch L1 (MAE) training loop, vectorized batching, and evaluation for ST-GAT (LSTM -> GATv2)."""
+"""Training, Caching, Asymmetric Pinball Loss, ITS Early-Warning Evaluation, & Error Analysis."""
 
 from __future__ import annotations
 
-import copy
 import random
 import time
 from pathlib import Path
-from typing import Dict, Iterator, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
+import pandas as pd
 import torch
 import torch.nn as nn
-from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
+from torch.utils.data import DataLoader
 
-from src.bottlenecks import CongestionThresholds
-from src.data import apply_thresholds, inverse_scale_targets
-from src.models import STGATv2, count_parameters
+from src.data import PreparedDataset
+from src.models import GBDT2WayForecaster
 
 
 def set_seed(seed: int = 42) -> None:
-    """Fix all Python, NumPy, and PyTorch seeds for full reproducibility."""
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
-    if torch.cuda.is_available():
-        torch.cuda.manual_seed_all(seed)
 
 
-def iter_vectorized_batches(
-    feats_t: torch.Tensor,
-    targets_t: torch.Tensor,
-    anchors: np.ndarray,
-    history_steps: int,
-    horizon_steps: int,
-    batch_size: int,
-    shuffle: bool = False,
-    rng: Optional[np.random.Generator] = None,
-) -> Iterator[Tuple[torch.Tensor, torch.Tensor]]:
+class AsymmetricPinballLoss(nn.Module):
     """
-    Fast vectorized batch generator directly slicing (B, H, N, F) and (B, N, P, 3)
-    without per-sample Python DataLoader overhead.
+    Multivariate Pinball Loss (Koenker & Bassett, 1978):
+      - Flow:      q = 0.50 (median)
+      - Occupancy: q = 0.90 (upper 90th percentile for congestion build-up)
+      - Speed:     q = 0.10 (lower 10th percentile for breakdown drop)
     """
-    order = anchors.copy()
-    if shuffle:
-        if rng is None:
-            rng = np.random.default_rng(42)
-        rng.shuffle(order)
 
-    h_offs = np.arange(-history_steps + 1, 1, dtype=np.int64)  # (H,)
-    p_offs = np.arange(1, horizon_steps + 1, dtype=np.int64)   # (P,)
+    def __init__(self, quantiles: Sequence[float] = (0.50, 0.90, 0.10)) -> None:
+        super().__init__()
+        self.register_buffer("q", torch.tensor(quantiles, dtype=torch.float32).view(1, 1, 1, -1))
 
-    for i in range(0, len(order), batch_size):
-        b_anc = order[i : i + batch_size]
-        x_idx = torch.from_numpy(b_anc[:, None] + h_offs[None, :])  # (B, H)
-        y_idx = torch.from_numpy(b_anc[:, None] + p_offs[None, :])  # (B, P)
-        xb = feats_t[x_idx]                    # (B, H, N, F)
-        yb = targets_t[y_idx].permute(0, 2, 1, 3)  # (B, N, P, 3)
-        yield xb, yb
+    def forward(self, pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+        err = target - pred
+        loss = torch.maximum(self.q * err, (self.q - 1.0) * err)
+        return loss.mean()
 
 
-@torch.no_grad()
-def predict_anchors(
+def denormalize_predictions(
+    pred_norm: np.ndarray,
+    scaler_mean: np.ndarray,
+    scaler_std: np.ndarray,
+) -> np.ndarray:
+    """Invert Train-only z-score standardization back to physical [Flow, Occ, Speed] units."""
+    return pred_norm * scaler_std[None, None, None, :] + scaler_mean[None, None, None, :]
+
+
+def load_inductive_weights(
     model: nn.Module,
-    feats_t: torch.Tensor,
-    targets_t: torch.Tensor,
-    anchors: np.ndarray,
-    history_steps: int,
-    horizon_steps: int,
-    device: torch.device,
-    batch_size: int = 256,
-) -> Tuple[np.ndarray, np.ndarray]:
-    """Run batched inference and return standardized predictions & ground truths (M, N, P, 3)."""
-    model.eval()
-    preds, trues = [], []
-    for xb, yb in iter_vectorized_batches(
-        feats_t, targets_t, anchors, history_steps, horizon_steps, batch_size, shuffle=False
-    ):
-        out = model(xb.to(device)).cpu().numpy()
-        preds.append(out)
-        trues.append(yb.numpy())
-    return np.concatenate(preds, axis=0), np.concatenate(trues, axis=0)
-
-
-def evaluate_multistep_forecast(
-    y_true_std: np.ndarray,
-    y_pred_std: np.ndarray,
-    target_mean: np.ndarray,
-    target_std: np.ndarray,
-    train_thresholds: CongestionThresholds,
-    bottleneck_mask: np.ndarray,
-    horizons_steps: Sequence[int] = (3, 6, 12),
-) -> Dict[str, object]:
-    """
-    Evaluate multi-step regression forecast (primary: MAE, companion: RMSE) plus a lightweight
-    secondary congestion-marking check using STRICTLY Train-calibrated thresholds.
-    Shapes: (M, N, P, 3) with channels [0: Flow, 1: Occupancy, 2: Speed].
-    """
-    y_true = inverse_scale_targets(y_true_std, target_mean, target_std, clip_physical=False)
-    y_pred = inverse_scale_targets(y_pred_std, target_mean, target_std, clip_physical=True)
-
-    true_cong = apply_thresholds(y_true[..., 2], y_true[..., 1], train_thresholds)  # (M, N, P)
-    pred_cong = apply_thresholds(y_pred[..., 2], y_pred[..., 1], train_thresholds)
-
-    def _metrics_for_slice(
-        yt: np.ndarray,
-        yp: np.ndarray,
-        yt_s: np.ndarray,
-        yp_s: np.ndarray,
-        tc: np.ndarray,
-        pc: np.ndarray,
-    ) -> Dict[str, float]:
-        err = yp - yt
-        abs_err = np.abs(err)
-        bn_abs = abs_err[:, bottleneck_mask]
-        return {
-            "std_mae": float(np.abs(yp_s - yt_s).mean()),
-            "mae_speed": float(abs_err[..., 2].mean()),
-            "rmse_speed": float(np.sqrt((err[..., 2] ** 2).mean())),
-            "mae_occ": float(abs_err[..., 1].mean()),
-            "rmse_occ": float(np.sqrt((err[..., 1] ** 2).mean())),
-            "mae_flow": float(abs_err[..., 0].mean()),
-            "rmse_flow": float(np.sqrt((err[..., 0] ** 2).mean())),
-            "mae_speed_bn": float(bn_abs[..., 2].mean()),
-            "mae_occ_bn": float(bn_abs[..., 1].mean()),
-            "mae_flow_bn": float(bn_abs[..., 0].mean()),
-            "mae_speed_cong": float(abs_err[..., 2][tc].mean()) if tc.any() else float("nan"),
-            "mae_occ_cong": float(abs_err[..., 1][tc].mean()) if tc.any() else float("nan"),
-            "mae_flow_cong": float(abs_err[..., 0][tc].mean()) if tc.any() else float("nan"),
-            "cong_f1": float(f1_score(tc.ravel().astype(int), pc.ravel().astype(int), zero_division=0)),
-            "cong_prec": float(precision_score(tc.ravel().astype(int), pc.ravel().astype(int), zero_division=0)),
-            "cong_rec": float(recall_score(tc.ravel().astype(int), pc.ravel().astype(int), zero_division=0)),
-        }
-
-    overall = _metrics_for_slice(y_true, y_pred, y_true_std, y_pred_std, true_cong, pred_cong)
-    by_horizon: Dict[int, Dict[str, float]] = {}
-    window_warning: Dict[int, Dict[str, float]] = {}
-    for k in horizons_steps:
-        idx = k - 1
-        by_horizon[k * 5] = _metrics_for_slice(
-            y_true[:, :, idx : idx + 1],
-            y_pred[:, :, idx : idx + 1],
-            y_true_std[:, :, idx : idx + 1],
-            y_pred_std[:, :, idx : idx + 1],
-            true_cong[:, :, idx : idx + 1],
-            pred_cong[:, :, idx : idx + 1],
-        )
-        # Symmetric Any-step binary early warning over continuous window h in {1..k} at anchor t:
-        # Alert_i(t; W) = max_{h=1..k} I[v_hat < v_cong AND o_hat >= o_sat] in {0 (Normal), 1 (Warning)}
-        yt_w = true_cong[:, :, :k].any(axis=2).ravel().astype(int)
-        yp_w = pred_cong[:, :, :k].any(axis=2).ravel().astype(int)
-        window_warning[k * 5] = {
-            "win_acc": float(accuracy_score(yt_w, yp_w)),
-            "win_f1": float(f1_score(yt_w, yp_w, zero_division=0)),
-            "win_prec": float(precision_score(yt_w, yp_w, zero_division=0)),
-            "win_rec": float(recall_score(yt_w, yp_w, zero_division=0)),
-            "true_event_rate_pct": float(yt_w.mean() * 100.0),
-            "pred_alert_rate_pct": float(yp_w.mean() * 100.0),
-        }
-
-    return {
-        "overall": overall,
-        "by_horizon": by_horizon,
-        "window_warning": window_warning,
-        "y_true_raw": y_true,
-        "y_pred_raw": y_pred,
-    }
-
-
-def evaluate_masked_flow_benchmark(
-    y_pred_raw: np.ndarray,
-    raw_uncleaned_data: np.ndarray,
-    anchors: np.ndarray,
-    horizon_steps: int = 12,
-    null_val: float = 0.0,
-    horizons_steps: Sequence[int] = (3, 6, 12),
-) -> Dict[str, object]:
-    """
-    Compute exact BasicTS / LibCity masked_mae & masked_rmse (masking null_val == 0.0)
-    on Flow (channel 0) against the original raw PeMS ground truth for fair literature comparison.
-    y_pred_raw has shape (M, N, P, 3).
-    """
-    p_offs = np.arange(1, horizon_steps + 1, dtype=np.int64)
-    y_idx = anchors[:, None] + p_offs[None, :]  # (M, P)
-    # raw_flow: (M, N, P)
-    raw_flow = np.transpose(raw_uncleaned_data[y_idx, :, 0], (0, 2, 1)).astype(np.float32)
-    pred_flow = y_pred_raw[..., 0].astype(np.float32)
-
-    def _m_stats(yt: np.ndarray, yp: np.ndarray) -> Dict[str, float]:
-        mask = yt > null_val
-        diff = yp[mask] - yt[mask]
-        return {
-            "masked_mae_flow": float(np.abs(diff).mean()),
-            "masked_rmse_flow": float(np.sqrt((diff ** 2).mean())),
-            "valid_ratio_pct": float(mask.mean() * 100.0),
-        }
-
-    overall = _m_stats(raw_flow, pred_flow)
-    by_horizon: Dict[int, Dict[str, float]] = {}
-    for k in horizons_steps:
-        idx = k - 1
-        by_horizon[k * 5] = _m_stats(raw_flow[:, :, idx : idx + 1], pred_flow[:, :, idx : idx + 1])
-
-    return {"overall": overall, "by_horizon": by_horizon}
-
-
-def train_stgatv2_experiment(
-    bundle: Dict[str, object],
-    config_name: str,
-    feature_indices: Sequence[int],
-    hidden_dim: int = 32,
-    num_lstm_layers: int = 1,
-    num_gat_layers: int = 2,
-    num_heads: int = 4,
-    dropout: float = 0.10,
-    batch_size: int = 128,
-    epochs: int = 20,
-    lr: float = 4e-3,
-    weight_decay: float = 1e-4,
-    patience: int = 5,
-    seed: int = 42,
-    save_path: Optional[str | Path] = None,
-    load_if_exists: bool = False,
-    verbose: bool = True,
-) -> Dict[str, object]:
-    """Train (or load) a single ST-GAT (LSTM -> GATv2) configuration with pure L1 (MAE) loss."""
-    set_seed(seed)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
-    H = int(bundle["history_steps"])
-    P = int(bundle["horizon_steps"])
-    feats_t = torch.from_numpy(
-        np.ascontiguousarray(bundle["feats_scaled"][:, :, list(feature_indices)], dtype=np.float32)
-    )
-    targets_t = torch.from_numpy(np.ascontiguousarray(bundle["targets_scaled"], dtype=np.float32))
-
-    model = STGATv2(
-        in_channels=len(feature_indices),
-        edge_index=bundle["edge_index"],
-        edge_type=bundle["edge_type"],
-        hidden_dim=hidden_dim,
-        num_lstm_layers=num_lstm_layers,
-        num_gat_layers=num_gat_layers,
-        num_heads=num_heads,
-        horizon_steps=P,
-        out_vars=3,
-        dropout=dropout,
-    ).to(device)
-
-    sp = Path(save_path) if save_path is not None else None
-    if load_if_exists and sp is not None and sp.exists():
-        ckpt = torch.load(sp, map_location=device, weights_only=False)
-        model.load_state_dict(ckpt["state_dict"])
-        history = ckpt.get("history", {"train_loss": [], "val_loss": []})
-        best_val_loss = float(ckpt["best_val_loss"])
-        best_epoch = int(ckpt["best_epoch"])
-        elapsed = float(ckpt.get("train_seconds", 0.0))
+    ckpt_path: str | Path,
+    p_f: Optional[torch.Tensor] = None,
+    p_b: Optional[torch.Tensor] = None,
+    device: str = "cpu",
+) -> nn.Module:
+    """Load saved weights into an inductive model and optionally swap target graph matrices."""
+    state = torch.load(Path(ckpt_path), map_location=device, weights_only=True)
+    if p_f is not None and p_b is not None:
+        filtered = {k: v for k, v in state.items() if k not in ("p_f", "p_b", "pft", "pbt")}
+        model.load_state_dict(filtered, strict=False)
+        if hasattr(model, "set_graph"):
+            model.set_graph(p_f, p_b)
     else:
-        criterion = nn.L1Loss()
-        optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
-        scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
-            optimizer, mode="min", factor=0.5, patience=2, min_lr=2e-4
-        )
+        model.load_state_dict(state)
+    return model.to(device)
 
-        best_val_loss = float("inf")
-        best_state = copy.deepcopy(model.state_dict())
-        best_epoch = 0
-        wait = 0
-        history: Dict[str, List[float]] = {"train_loss": [], "val_loss": []}
-        rng = np.random.default_rng(seed)
 
-        t0 = time.perf_counter()
-        for epoch in range(1, epochs + 1):
-            model.train()
-            tr_sum, tr_n = 0.0, 0
-            for xb, yb in iter_vectorized_batches(
-                feats_t, targets_t, bundle["t_train"], H, P, batch_size, shuffle=True, rng=rng
-            ):
-                xb, yb = xb.to(device), yb.to(device)
-                optimizer.zero_grad(set_to_none=True)
-                loss = criterion(model(xb), yb)
-                loss.backward()
-                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=2.0)
-                optimizer.step()
-                bs = xb.shape[0]
-                tr_sum += float(loss.item()) * bs
-                tr_n += bs
-            train_loss = tr_sum / max(tr_n, 1)
+def predict_forecaster(
+    model: nn.Module,
+    dataset,
+    scaler_mean: np.ndarray,
+    scaler_std: np.ndarray,
+    batch_size: int = 256,
+    device: str = "cpu",
+) -> np.ndarray:
+    """Run deterministic inference and return physical-unit predictions [S, H, N, 3]."""
+    model.eval()
+    loader = DataLoader(dataset, batch_size=batch_size, shuffle=False)
+    preds: List[np.ndarray] = []
+    with torch.no_grad():
+        for x_hist, *_ in loader:
+            out = model(x_hist.to(device)).cpu().numpy()
+            preds.append(out)
+    pred_norm = np.concatenate(preds, axis=0)
+    return denormalize_predictions(pred_norm, scaler_mean, scaler_std)
 
-            model.eval()
-            va_sum, va_n = 0.0, 0
-            with torch.no_grad():
-                for xb, yb in iter_vectorized_batches(
-                    feats_t, targets_t, bundle["t_val"], H, P, batch_size * 2, shuffle=False
-                ):
-                    xb, yb = xb.to(device), yb.to(device)
-                    loss = criterion(model(xb), yb)
-                    bs = xb.shape[0]
-                    va_sum += float(loss.item()) * bs
-                    va_n += bs
-            val_loss = va_sum / max(va_n, 1)
 
-            history["train_loss"].append(train_loss)
-            history["val_loss"].append(val_loss)
-            scheduler.step(val_loss)
+def predict_alerts_from_forecasts(
+    pred_raw: np.ndarray,
+    v_hd: float,
+    o_sat: float,
+    windows: Tuple[int, int, int] = (3, 6, 12),
+) -> np.ndarray:
+    """
+    Apply self-calibrated physical thresholds directly to predicted trajectories (no post-hoc shift):
+    Alert[s, n, w] = 1 iff any step in 1..W satisfies (Speed_hat < v_hd) & (Occ_hat >= o_sat).
+    """
+    occ_hat = pred_raw[..., 1]
+    spd_hat = pred_raw[..., 2]
+    hd_step = (spd_hat < v_hd) & (occ_hat >= o_sat)  # [S, H, N]
+    S, _, N = hd_step.shape
+    alerts = np.zeros((S, N, len(windows)), dtype=np.uint8)
+    for w_i, w_k in enumerate(windows):
+        alerts[:, :, w_i] = hd_step[:, :w_k, :].any(axis=1).astype(np.uint8)
+    return alerts
 
-            if val_loss < best_val_loss - 1e-5:
-                best_val_loss = val_loss
-                best_state = copy.deepcopy(model.state_dict())
-                best_epoch = epoch
-                wait = 0
-            else:
-                wait += 1
-                if wait >= patience:
-                    break
 
-        elapsed = time.perf_counter() - t0
-        model.load_state_dict(best_state)
+def train_forecaster(
+    model: nn.Module,
+    prep: PreparedDataset,
+    criterion: nn.Module,
+    ckpt_path: str | Path,
+    epochs: int = 15,
+    patience: int = 4,
+    batch_size: int = 256,
+    lr: float = 5e-3,
+    weight_decay: float = 1e-4,
+    seed: int = 42,
+    device: str = "cpu",
+    force_retrain: bool = False,
+) -> Dict[str, object]:
+    """Train a PyTorch forecasting model with AdamW + Val early stopping, or load cached weights."""
+    ckpt_path = Path(ckpt_path)
+    ckpt_path.parent.mkdir(parents=True, exist_ok=True)
+    model = model.to(device)
 
-        if sp is not None:
-            sp.parent.mkdir(parents=True, exist_ok=True)
-            torch.save(
-                {
-                    "config_name": config_name,
-                    "feature_indices": list(feature_indices),
-                    "hidden_dim": hidden_dim,
-                    "num_lstm_layers": num_lstm_layers,
-                    "num_gat_layers": num_gat_layers,
-                    "num_heads": num_heads,
-                    "horizon_steps": P,
-                    "dropout": dropout,
-                    "state_dict": best_state,
-                    "best_val_loss": best_val_loss,
-                    "best_epoch": best_epoch,
-                    "history": history,
-                    "train_seconds": elapsed,
-                },
-                sp,
-            )
+    if not force_retrain and ckpt_path.exists():
+        model.load_state_dict(torch.load(ckpt_path, map_location=device, weights_only=True))
+        return {
+            "loaded_from_cache": True,
+            "best_val_loss": float("nan"),
+            "best_epoch": -1,
+            "epochs_ran": 0,
+            "train_seconds": 0.0,
+            "history": pd.DataFrame(),
+        }
 
-    y_pred_val_std, y_true_val_std = predict_anchors(
-        model, feats_t, targets_t, bundle["t_val"], H, P, device, batch_size=256
-    )
-    y_pred_test_std, y_true_test_std = predict_anchors(
-        model, feats_t, targets_t, bundle["t_test"], H, P, device, batch_size=256
-    )
+    set_seed(seed)
+    train_loader = DataLoader(prep.train_ds, batch_size=batch_size, shuffle=True)
+    val_loader = DataLoader(prep.val_ds, batch_size=batch_size, shuffle=False)
 
-    val_eval = evaluate_multistep_forecast(
-        y_true_val_std,
-        y_pred_val_std,
-        bundle["target_mean"],
-        bundle["target_std"],
-        bundle["train_thresholds"],
-        bundle["bottleneck_mask"],
-    )
-    test_eval = evaluate_multistep_forecast(
-        y_true_test_std,
-        y_pred_test_std,
-        bundle["target_mean"],
-        bundle["target_std"],
-        bundle["train_thresholds"],
-        bundle["bottleneck_mask"],
-    )
+    optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
+    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode="min", factor=0.5, patience=2)
 
-    if verbose:
-        ov = test_eval["overall"]
-        print(
-            f"[{config_name:18s}] params={count_parameters(model):,} | "
-            f"ep={len(history['val_loss']):2d} (best={best_epoch:2d}) | "
-            f"val_L1={best_val_loss:.4f} | "
-            f"Test Avg MAE: Spd={ov['mae_speed']:.3f}, Occ={ov['mae_occ']:.5f}, Flw={ov['mae_flow']:.2f}, "
-            f"Std={ov['std_mae']:.4f} | CongSpd={ov['mae_speed_cong']:.3f} | {elapsed:.1f}s"
-        )
+    best_val = float("inf")
+    best_epoch = 0
+    wait = 0
+    history: List[Dict[str, float]] = []
+    t0 = time.perf_counter()
 
+    for ep in range(1, epochs + 1):
+        model.train()
+        tr_loss = 0.0
+        n_tr = 0
+        for x_hist, y_fut_norm, *_ in train_loader:
+            x_hist = x_hist.to(device)
+            y_fut_norm = y_fut_norm.to(device)
+            optimizer.zero_grad()
+            pred = model(x_hist)
+            loss = criterion(pred, y_fut_norm)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=5.0)
+            optimizer.step()
+            bs = x_hist.shape[0]
+            tr_loss += float(loss.item()) * bs
+            n_tr += bs
+
+        model.eval()
+        va_loss = 0.0
+        n_va = 0
+        with torch.no_grad():
+            for x_hist, y_fut_norm, *_ in val_loader:
+                pred = model(x_hist.to(device))
+                loss = criterion(pred, y_fut_norm.to(device))
+                bs = x_hist.shape[0]
+                va_loss += float(loss.item()) * bs
+                n_va += bs
+
+        tr_loss /= max(n_tr, 1)
+        va_loss /= max(n_va, 1)
+        scheduler.step(va_loss)
+        history.append({"epoch": ep, "train_loss": tr_loss, "val_loss": va_loss})
+
+        if va_loss < best_val - 1e-6:
+            best_val = va_loss
+            best_epoch = ep
+            wait = 0
+            torch.save(model.state_dict(), ckpt_path)
+        else:
+            wait += 1
+            if wait >= patience:
+                break
+
+    elapsed = time.perf_counter() - t0
+    model.load_state_dict(torch.load(ckpt_path, map_location=device, weights_only=True))
     return {
-        "config_name": config_name,
-        "feature_indices": list(feature_indices),
-        "n_params": count_parameters(model),
-        "epochs_run": len(history["val_loss"]),
-        "best_epoch": best_epoch,
-        "best_val_loss": best_val_loss,
-        "train_seconds": elapsed,
-        "history": history,
-        "val_eval": val_eval,
-        "test_eval": test_eval,
-        "model": model,
+        "loaded_from_cache": False,
+        "best_val_loss": float(best_val),
+        "best_epoch": int(best_epoch),
+        "epochs_ran": int(len(history)),
+        "train_seconds": float(elapsed),
+        "history": pd.DataFrame(history),
     }
+
+
+def train_or_load_gbdt(
+    prep: PreparedDataset,
+    mode: str,
+    ckpt_path: str | Path,
+    max_train_rows: int = 200_000,
+    max_iter: int = 80,
+    max_depth: int = 6,
+    learning_rate: float = 0.08,
+    seed: int = 42,
+    force_retrain: bool = False,
+) -> Tuple[GBDT2WayForecaster, Dict[str, object]]:
+    """Train GBDT2WayForecaster ('l1' or 'pinball') and save via joblib, or load cached artifact."""
+    ckpt_path = Path(ckpt_path)
+    if not force_retrain and ckpt_path.exists():
+        model = GBDT2WayForecaster.load(ckpt_path)
+        return model, {"loaded_from_cache": True, "train_seconds": 0.0}
+
+    t0 = time.perf_counter()
+    model = GBDT2WayForecaster(
+        mode=mode,
+        max_iter=max_iter,
+        max_depth=max_depth,
+        learning_rate=learning_rate,
+        seed=seed,
+    )
+    model.fit(prep.train_ds, prep.p_f, prep.p_b, max_train_rows=max_train_rows)
+    model.save(ckpt_path)
+    elapsed = time.perf_counter() - t0
+    return model, {"loaded_from_cache": False, "train_seconds": float(elapsed)}
+
+
+def _compute_all_f1(y_true: np.ndarray, y_pred: np.ndarray) -> float:
+    tp = float(np.logical_and(y_true == 1, y_pred == 1).sum())
+    fp = float(np.logical_and(y_true == 0, y_pred == 1).sum())
+    fn = float(np.logical_and(y_true == 1, y_pred == 0).sum())
+    denom = 2.0 * tp + fp + fn
+    return (2.0 * tp / denom) if denom > 0 else 0.0
+
+
+def _find_clean_episodes(
+    h_sust_full: np.ndarray,
+    sample_times: np.ndarray,
+    clean_gap: int,
+) -> List[Tuple[int, int]]:
+    """
+    Identify clean sustained breakdown onset (t_0, node) on the evaluated split where:
+      - h_sust_full[t_0, node] == 1
+      - all preceding `clean_gap` steps [t_0 - clean_gap, t_0 - 1] are 0
+      - at least one valid anchor t in [t_0 - clean_gap, t_0 - 1] exists in sample_times.
+    """
+    t_min = int(sample_times[0]) + 1
+    t_max = int(sample_times[-1]) + clean_gap
+    t_max = min(t_max, h_sust_full.shape[0] - 1)
+    N = h_sust_full.shape[1]
+
+    episodes: List[Tuple[int, int]] = []
+    for n in range(N):
+        col = h_sust_full[:, n]
+        for t0 in range(max(t_min, clean_gap), t_max + 1):
+            if col[t0] == 1 and not np.any(col[t0 - clean_gap : t0]):
+                episodes.append((t0, n))
+    return episodes
+
+
+def evaluate_early_warning_its(
+    model_name: str,
+    alerts: np.ndarray,
+    dataset,
+    h_sust_full: np.ndarray,
+    pred_raw: Optional[np.ndarray] = None,
+    windows: Tuple[int, int, int] = (3, 6, 12),
+    city_name: str = "PEMS08",
+    regime: str = "Local",
+) -> pd.DataFrame:
+    """
+    Evaluate binary ITS early-warning performance across 15 / 30 / 60 min windows:
+      - All Acc%, All F1
+      - Episode DR% (clean_gap = W so Persistence DR = 0.0%)
+      - FAR% (P(Alert=1 | H(t)=0 & Y_win=0))
+      - Mean Lead-Time (min) over detected clean episodes
+      - MAE_Speed (mph) and MAE_Occ_pct (percentage points x100) over 1..W steps
+    """
+    y_win = dataset.y_win.numpy().astype(np.uint8)
+    h_curr = dataset.h_curr.numpy().astype(np.uint8)
+    y_fut_raw = dataset.y_fut_raw.numpy()
+    sample_times = dataset.sample_times.numpy()
+    time_to_idx = {int(t): idx for idx, t in enumerate(sample_times)}
+
+    rows = []
+    for w_i, w_k in enumerate(windows):
+        a_w = alerts[:, :, w_i].astype(np.uint8)
+        y_w = y_win[:, :, w_i]
+
+        all_acc = 100.0 * float((a_w == y_w).mean())
+        all_f1 = _compute_all_f1(y_w, a_w)
+
+        neg_mask = (h_curr == 0) & (y_w == 0)
+        far_pct = 100.0 * float(a_w[neg_mask].mean()) if np.any(neg_mask) else 0.0
+
+        episodes = _find_clean_episodes(h_sust_full, sample_times, clean_gap=w_k)
+        detected = 0
+        lead_times: List[float] = []
+        for t0, n in episodes:
+            first_hit: Optional[int] = None
+            for t in range(t0 - w_k, t0):
+                s_idx = time_to_idx.get(t)
+                if s_idx is not None and a_w[s_idx, n] == 1:
+                    first_hit = t
+                    break
+            if first_hit is not None:
+                detected += 1
+                lead_times.append(float((t0 - first_hit) * 5))
+
+        ep_dr = 100.0 * (detected / len(episodes)) if len(episodes) > 0 else 0.0
+        mean_lt = float(np.mean(lead_times)) if len(lead_times) > 0 else 0.0
+
+        if pred_raw is not None:
+            mae_spd = float(np.abs(pred_raw[:, :w_k, :, 2] - y_fut_raw[:, :w_k, :, 2]).mean())
+            mae_occ = 100.0 * float(np.abs(pred_raw[:, :w_k, :, 1] - y_fut_raw[:, :w_k, :, 1]).mean())
+        else:
+            mae_spd = float("nan")
+            mae_occ = float("nan")
+
+        rows.append(
+            {
+                "City": city_name,
+                "Regime": regime,
+                "Model": model_name,
+                "Horizon_min": int(w_k * 5),
+                "All_Acc_pct": round(all_acc, 2),
+                "All_F1": round(all_f1, 4),
+                "Episode_DR_pct": round(ep_dr, 2),
+                "FAR_pct": round(far_pct, 2),
+                "Mean_Lead_min": round(mean_lt, 2),
+                "MAE_Speed_mph": round(mae_spd, 2) if not np.isnan(mae_spd) else np.nan,
+                "MAE_Occ_pct": round(mae_occ, 3) if not np.isnan(mae_occ) else np.nan,
+                "Clean_Episodes": int(len(episodes)),
+                "Detected_Episodes": int(detected),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def analyze_onset_errors(
+    model_name: str,
+    alerts: np.ndarray,
+    dataset,
+    h_sust_full: np.ndarray,
+    v_hd: float,
+    o_sat: float,
+    window_idx: int = 1,
+    window_steps: int = 6,
+) -> pd.DataFrame:
+    """
+    Error analysis for a target horizon (default 30 min, window_steps=6):
+    characterizes Detected vs Missed clean episodes and False Alarms by duration & peak-hour share.
+    """
+    sample_times = dataset.sample_times.numpy()
+    time_to_idx = {int(t): idx for idx, t in enumerate(sample_times)}
+    a_w = alerts[:, :, window_idx].astype(np.uint8)
+    y_w = dataset.y_win.numpy()[:, :, window_idx].astype(np.uint8)
+    h_curr = dataset.h_curr.numpy().astype(np.uint8)
+
+    episodes = _find_clean_episodes(h_sust_full, sample_times, clean_gap=window_steps)
+    ep_records = []
+    for t0, n in episodes:
+        hit = False
+        for t in range(t0 - window_steps, t0):
+            s_idx = time_to_idx.get(t)
+            if s_idx is not None and a_w[s_idx, n] == 1:
+                hit = True
+                break
+        dur = 0
+        tt = t0
+        while tt < h_sust_full.shape[0] and h_sust_full[tt, n] == 1:
+            dur += 1
+            tt += 1
+        tod_hour = (t0 % 288) * 5.0 / 60.0
+        is_peak = (6 <= tod_hour <= 10) or (15 <= tod_hour <= 19)
+        ep_records.append(
+            {
+                "Status": "Detected" if hit else "Missed (FN)",
+                "Duration_min": dur * 5.0,
+                "Is_Peak_Hour": bool(is_peak),
+            }
+        )
+
+    ep_df = pd.DataFrame(ep_records)
+    summary_rows = []
+    for status in ("Detected", "Missed (FN)"):
+        sub = ep_df[ep_df["Status"] == status]
+        summary_rows.append(
+            {
+                "Model": model_name,
+                "Category": status,
+                "Count": int(len(sub)),
+                "Share_pct": round(100.0 * len(sub) / max(len(ep_df), 1), 2),
+                "Mean_Duration_min": round(float(sub["Duration_min"].mean()), 2) if len(sub) > 0 else 0.0,
+                "Peak_Hour_Share_pct": round(100.0 * float(sub["Is_Peak_Hour"].mean()), 2) if len(sub) > 0 else 0.0,
+            }
+        )
+
+    fp_mask = (h_curr == 0) & (y_w == 0) & (a_w == 1)
+    fp_times = np.where(fp_mask)[0]
+    if len(fp_times) > 0:
+        fp_tod = (sample_times[fp_times] % 288) * 5.0 / 60.0
+        fp_peak = np.mean(((6 <= fp_tod) & (fp_tod <= 10)) | ((15 <= fp_tod) & (fp_tod <= 19))) * 100.0
+    else:
+        fp_peak = 0.0
+    neg_total = int(((h_curr == 0) & (y_w == 0)).sum())
+    summary_rows.append(
+        {
+            "Model": model_name,
+            "Category": "False Alarm (FP)",
+            "Count": int(fp_mask.sum()),
+            "Share_pct": round(100.0 * float(fp_mask.sum()) / max(neg_total, 1), 2),
+            "Mean_Duration_min": np.nan,
+            "Peak_Hour_Share_pct": round(float(fp_peak), 2),
+        }
+    )
+    return pd.DataFrame(summary_rows)
