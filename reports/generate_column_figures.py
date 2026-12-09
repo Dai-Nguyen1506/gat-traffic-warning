@@ -1,4 +1,4 @@
-"""Generate 6 publication-grade 300 DPI English IEEE figures from verified outputs and checkpoints."""
+"""Generate publication-grade figures; use --slides-only for the two presentation dashboards."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ from src.bottlenecks import (
 )
 from src.data import prepare_pems_dataset
 from src.models import BiDiffGRUForecaster, GBDT2WayForecaster
-from src.plots_nb04 import MODEL_ORDER, MODEL_PALETTE, TRAINED_MODEL_ORDER, select_full_day_window
+from src.plots_nb04 import MODEL_ORDER, MODEL_PALETTE, MODEL_SHORT, TRAINED_MODEL_ORDER, select_full_day_window
 from src.train import (
     _find_clean_episodes,
     load_inductive_weights,
@@ -53,6 +53,21 @@ def _set_ieee_style() -> None:
             "savefig.dpi": 300,
             "axes.spines.top": False,
             "axes.spines.right": False,
+        }
+    )
+
+
+def _set_slide_dashboard_style() -> None:
+    _set_ieee_style()
+    plt.rcParams.update(
+        {
+            "font.size": 17.0,
+            "axes.titlesize": 18.0,
+            "axes.titleweight": "bold",
+            "axes.labelsize": 17.0,
+            "legend.fontsize": 12.0,
+            "xtick.labelsize": 15.0,
+            "ytick.labelsize": 15.0,
         }
     )
 
@@ -340,7 +355,189 @@ def make_fig06_zeroshot_forecast_onset() -> None:
     )
 
 
+def make_slide15_benchmark_dashboard() -> None:
+    """Create the centered four-panel benchmark dashboard used on presentation slide 15."""
+    _set_slide_dashboard_style()
+    bench = pd.read_csv("outputs/nb04_pems08_benchmark.csv")
+    horizons = sorted(bench["Horizon_min"].unique())
+    x = np.arange(len(horizons))
+    models = [m for m in TRAINED_MODEL_ORDER if m in set(bench["Model"].unique())]
+    fig, axes = plt.subplots(1, 4, figsize=(24.0, 6.2))
+
+    max_far = max(float(bench["FAR_pct"].max()) * 1.18, 1.42)
+    max_lead = max(float(bench["Mean_Lead_min"].max()) * 1.16, 44.0)
+    specs = [
+        (axes[0], "Episode_DR_pct", "(a) Episode Detection Rate", "Episode DR (%)", (0, 104)),
+        (axes[1], "FAR_pct", "(b) False Alarm Rate", "FAR (%)", (-0.03, max_far)),
+        (axes[2], "Mean_Lead_min", "(c) Mean Lead-Time", "Lead-Time (min)", (0, max_lead)),
+    ]
+
+    for ax, metric, title, ylabel, ylim in specs:
+        for model in models:
+            sub = bench[bench["Model"] == model].set_index("Horizon_min").reindex(horizons)
+            values = sub[metric].to_numpy(dtype=float)
+            is_l1 = "(L1)" in model
+            color = MODEL_PALETTE.get(model, "#475569")
+            ax.plot(
+                x, values,
+                marker="s" if is_l1 else "o",
+                linestyle="--" if is_l1 else "-",
+                linewidth=1.8 if is_l1 else 2.3,
+                markersize=7.0,
+                color=color,
+                label=MODEL_SHORT.get(model, model),
+            )
+            if model in ("BiDiff-GRU (Pinball)", "GBDT-2Way (Pinball)"):
+                for xi, value in zip(x, values):
+                    if metric == "Episode_DR_pct":
+                        offset = 2.4 if model == "GBDT-2Way (Pinball)" else -3.4
+                    elif metric == "FAR_pct":
+                        offset = 0.07 if model == "BiDiff-GRU (Pinball)" else -0.08
+                    else:
+                        offset = 1.6 if model == "BiDiff-GRU (Pinball)" else -1.8
+                    ax.annotate(
+                        f"{value:.2f}" if metric == "FAR_pct" else f"{value:.1f}",
+                        (xi, value + offset),
+                        ha="center",
+                        va="center",
+                        fontsize=13.5,
+                        fontweight="bold",
+                        color=color,
+                    )
+
+        ax.set_xticks(x)
+        ax.set_xticklabels([f"{h}m" for h in horizons])
+        ax.set_xlim(-0.2, len(horizons) - 0.7)
+        ax.set_ylim(*ylim)
+        ax.set_title(title)
+        ax.set_xlabel("Prediction Horizon")
+        ax.set_ylabel(ylabel)
+        ax.grid(axis="y", alpha=0.25, linestyle="--")
+
+    ax = axes[3]
+    sub30 = bench[(bench["Horizon_min"] == 30) & (bench["Model"] != "Persistence")]
+    label_offsets = {
+        "GBDT-2Way (Pinball)": (-0.10, -8, "right"),
+        "BiDiff-GRU (Pinball)": (0.10, -20, "right"),
+        "GRU-Only (Pinball)": (0.12, 8, "right"),
+        "BiDiff-GRU (L1)": (0.14, -7, "left"),
+        "GBDT-2Way (L1)": (0.14, 8, "left"),
+    }
+    short_names = {
+        "GBDT-2Way (Pinball)": "GBDT-PB",
+        "BiDiff-GRU (Pinball)": "BiDiff-PB",
+        "GRU-Only (Pinball)": "GRU-PB",
+        "BiDiff-GRU (L1)": "BiDiff-L1",
+        "GBDT-2Way (L1)": "GBDT-L1",
+    }
+    for _, row in sub30.iterrows():
+        model = row["Model"]
+        far = float(row["FAR_pct"])
+        dr = float(row["Episode_DR_pct"])
+        color = MODEL_PALETTE.get(model, "#475569")
+        is_pinball = "(Pinball)" in model
+        ax.scatter(far, dr, s=90 if is_pinball else 60, color=color, edgecolor="#1E293B", linewidth=0.7, zorder=3)
+        dx, dy, align = label_offsets.get(model, (0.03, 3, "left"))
+        ax.annotate(
+            f"{short_names.get(model, model)}\nF1={float(row['All_F1']):.3f}, Lead={float(row['Mean_Lead_min']):.1f}m",
+            (far, dr),
+            xytext=(far + dx, dr + dy),
+            textcoords="data",
+            ha=align,
+            va="center",
+            fontsize=12.5,
+            arrowprops={"arrowstyle": "-", "color": "#94A3B8", "lw": 0.7},
+        )
+    ax.axhspan(80, 105, color="#EFF6FF", alpha=0.55, zorder=0)
+    ax.axhline(80, color="#3B82F6", linestyle=":", linewidth=1.0)
+    ax.set_xlim(-0.02, max(float(sub30["FAR_pct"].max()) * 1.22, 1.22))
+    ax.set_ylim(5, 110)
+    ax.set_title("(d) 30-min Detection vs. False Alarms")
+    ax.set_xlabel("FAR (%) [lower is better]")
+    ax.set_ylabel("Episode DR (%) [higher is better]")
+    ax.grid(alpha=0.25, linestyle="--")
+
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 1.03), ncol=5, frameon=False, fontsize=12.0)
+    fig.tight_layout(rect=(0.01, 0.0, 0.99, 0.88), w_pad=0.65)
+    fig.savefig(FIG_DIR / "fig07_slide15_benchmark_dashboard.png", bbox_inches="tight")
+    plt.close(fig)
+
+
+def make_slide17_transfer_dashboard() -> None:
+    """Create the centered four-panel transfer dashboard with All F1 in the first panel."""
+    _set_slide_dashboard_style()
+    zero_shot = pd.read_csv("outputs/nb05_pems04_zeroshot.csv")
+    local = pd.read_csv("outputs/nb05_pems04_benchmark.csv")
+    combined = pd.concat([zero_shot, local], ignore_index=True)
+    combined = combined[combined["Model"] != "Persistence"]
+    models = [m for m in TRAINED_MODEL_ORDER if m in set(combined["Model"].unique())]
+    data = combined[combined["Horizon_min"] == 30]
+
+    fig, axes = plt.subplots(1, 4, figsize=(24.0, 6.2), sharey=True)
+    min_f1 = max(0.68, float(data["All_F1"].min()) - 0.03)
+    max_f1 = min(0.92, float(data["All_F1"].max()) + 0.035)
+    max_far = max(float(data["FAR_pct"].max()) * 1.24, 1.95)
+    max_lead = max(float(data["Mean_Lead_min"].max()) * 1.20, 24.5)
+    specs = [
+        (axes[0], "All_F1", "(a) All F1", "All F1", (min_f1, max_f1)),
+        (axes[1], "Episode_DR_pct", "(b) Episode Detection Rate", "Episode DR (%)", (-4, 109)),
+        (axes[2], "FAR_pct", "(c) False Alarm Rate", "FAR (%)", (-0.12, max_far)),
+        (axes[3], "Mean_Lead_min", "(d) Mean Lead-Time", "Mean Lead-Time (min)", (8.5, max_lead)),
+    ]
+
+    for ax, metric, title, xlabel, xlim in specs:
+        values_by_regime = {}
+        for regime in ("Zero-Shot", "Local"):
+            values_by_regime[regime] = [
+                float(data[(data["Model"] == model) & (data["Regime"] == regime)][metric].iloc[0])
+                for model in models
+            ]
+        zero_values = values_by_regime["Zero-Shot"]
+        local_values = values_by_regime["Local"]
+        span = xlim[1] - xlim[0]
+        label_pad = span * 0.025
+
+        for yi, (zero_value, local_value) in enumerate(zip(zero_values, local_values)):
+            ax.plot([zero_value, local_value], [yi, yi], color="#64748B", linewidth=2.0, alpha=0.75, zorder=2)
+            zero_label = f"{zero_value:.3f}" if metric == "All_F1" else (f"{zero_value:.2f}" if metric == "FAR_pct" else f"{zero_value:.1f}")
+            local_label = f"{local_value:.3f}" if metric == "All_F1" else (f"{local_value:.2f}" if metric == "FAR_pct" else f"{local_value:.1f}")
+            if zero_value <= local_value:
+                ax.text(zero_value - label_pad, yi, zero_label, ha="right", va="center", fontsize=13.5, color="#B45309", fontweight="bold")
+                ax.text(local_value + label_pad, yi, local_label, ha="left", va="center", fontsize=13.5, color="#1E3A8A", fontweight="bold")
+            else:
+                ax.text(local_value - label_pad, yi, local_label, ha="right", va="center", fontsize=13.5, color="#1E3A8A", fontweight="bold")
+                ax.text(zero_value + label_pad, yi, zero_label, ha="left", va="center", fontsize=13.5, color="#B45309", fontweight="bold")
+
+        ax.axhspan(1.5, len(models) - 0.45, color="#EFF6FF", alpha=0.45, zorder=0)
+        ax.axhline(1.5, color="#94A3B8", linestyle=":", linewidth=1.0, zorder=1)
+        ax.scatter(zero_values, np.arange(len(models)), s=80, color="#F59E0B", edgecolor="#78350F", linewidth=0.8, zorder=4, label="Zero-Shot")
+        ax.scatter(local_values, np.arange(len(models)), s=80, marker="D", color="#1D4ED8", edgecolor="#1E3A8A", linewidth=0.8, zorder=5, label="Local")
+        ax.set_yticks(np.arange(len(models)))
+        if ax is axes[0]:
+            ax.set_yticklabels(models)
+        else:
+            ax.tick_params(axis="y", labelleft=False)
+        ax.set_ylim(-0.55, len(models) - 0.45)
+        ax.set_xlim(*xlim)
+        ax.set_title(title)
+        ax.set_xlabel(xlabel)
+        ax.grid(axis="x", alpha=0.25, linestyle="--")
+
+    axes[0].invert_yaxis()
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 1.03), ncol=2, frameon=False, fontsize=12.0)
+    fig.tight_layout(rect=(0.01, 0.0, 0.99, 0.88), w_pad=0.65)
+    fig.savefig(FIG_DIR / "fig08_slide17_transfer_dashboard.png", bbox_inches="tight")
+    plt.close(fig)
+
+
 if __name__ == "__main__":
+    if "--slides-only" in sys.argv[1:]:
+        make_slide15_benchmark_dashboard()
+        make_slide17_transfer_dashboard()
+        print("Generated slide 15 and slide 17 dashboards")
+        sys.exit(0)
     make_fig01_fundamental_thresholds()
     print("Generated fig01")
     make_fig02_persistence_sensitivity()

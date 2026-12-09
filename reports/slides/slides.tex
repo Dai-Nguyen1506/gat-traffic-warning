@@ -68,11 +68,15 @@
   \end{tikzpicture}%
 }
 
+\newcommand{\slidefooterref}[1]{%
+  \begin{tikzpicture}[remember picture,overlay]
+    \node[anchor=south east, inner sep=0pt, text=MutedText, font=\sffamily\tiny]
+      at ([xshift=-0.35cm,yshift=0.68cm]current page.south east) {\emph{#1}};
+  \end{tikzpicture}%
+}
+
 \newcommand{\slidecite}[1]{%
-  \vspace*{0.02cm}%
-  \begin{flushright}%
-    {\sffamily\tiny\color{MutedText}\emph{Ref: #1}}%
-  \end{flushright}%
+  \slidefooterref{#1}%
 }
 
 \setbeamertemplate{itemize item}{\raisebox{0.05ex}{\footnotesize$\bullet$}}
@@ -182,8 +186,10 @@
 % ==============================================================================
 \begin{frame}{Dataset Audit \& Cleaning Protocol}
   \redlabel{Selecting PeMS08 \& PeMS04 (5-min Loop Detectors) [Chen et al., 2001]}
-  \vspace*{0.04cm}
+  \vspace*{0.10cm}
   \begin{center}
+    {\sffamily\small\color{MutedText}The PeMS03/04/07/08 benchmark datasets are sourced from IEEE DataPort (Xun Huang, 2025).\par}
+    \vspace*{0.16cm}
     \setlength{\tabcolsep}{6pt}
     \renewcommand{\arraystretch}{1.24}
     \resizebox{\textwidth}{!}{%
@@ -207,6 +213,7 @@
       \textbf{Chen et al. (2001; 2003) Protocol:} Four daily diagnostics ($S_1$--$S_4$) + $R^2$-weighted neighbor-pair regression ($K=5$) $\to$ \textbf{0 remaining faults}; chronological \textbf{60\% / 20\% / 20\%} split (0\% leakage).
     }
   \end{center}
+  \slidefooterref{\href{https://doi.org/10.21227/a06p-2r49}{doi: 10.21227/a06p-2r49}}
 \end{frame}
 
 % ==============================================================================
@@ -214,14 +221,25 @@
 % ==============================================================================
 \begin{frame}{Data Cleaning Verification: Before vs.\ After}
   \redlabel{Neighbor-Pair Regression Imputation (PeMS08 \& PeMS04)}
-  \begin{center}
-    \includegraphics[width=0.82\textwidth, height=0.49\textheight, keepaspectratio]{../../outputs/figures/nb02_before_after_verification.png}
-  \end{center}
-  \vspace*{0.02cm}
-  \begin{center}
-    \calloutbox{Restores 33.3h zero-dropouts (PeMS08 N30) and 29.5h constant freezes (PeMS04 N185) while preserving network distributions.}
-  \end{center}
-  \slidecite{Neighbor-pair regression imputation: Chen et al.\ (2003)}
+  \begin{columns}[T,totalwidth=\textwidth]
+    \begin{column}{0.25\textwidth}
+      \vspace{0pt}
+      \begin{tikzpicture}
+        \node[draw=BoxBlue, fill=white, line width=0.95pt, text width=0.84\linewidth,
+              inner sep=6pt, align=left, font=\sffamily\footnotesize] {
+          \textbf{PeMS08 N30:} Restores 33.3 hours of zero dropouts.\par\vspace{0.16cm}
+          \textbf{PeMS04 N185:} Restores 29.5 hours of constant freezes.\par\vspace{0.16cm}
+          Network distributions are preserved after imputation.
+        };
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.73\textwidth}
+      \vspace{0pt}
+      \centering
+      \includegraphics[width=\linewidth, height=0.68\textheight, keepaspectratio]{../../outputs/figures/nb02_before_after_verification.png}
+      \slidecite{Chen et al.\ (2003)}
+    \end{column}
+  \end{columns}
 \end{frame}
 
 % ==============================================================================
@@ -229,14 +247,24 @@
 % ==============================================================================
 \begin{frame}{Exploratory Data Analysis: Distributions \& Diurnal Cycles}
   \redlabel{Motivating Cyclical STID Time-of-Day \& Day-of-Week Encodings}
-  \begin{center}
-    \includegraphics[width=0.82\textwidth, height=0.49\textheight, keepaspectratio]{../../outputs/figures/nb03_eda_and_cycles.png}
-  \end{center}
-  \vspace*{0.02cm}
-  \begin{center}
-    \calloutbox{Weekday AM/PM rush-hour Speed drops and Occupancy spikes motivate cyclical \texttt{tod/dow} \texttt{STID} channels [Shao et al., 2022].}
-  \end{center}
-  \slidecite{PeMS loop detectors: Chen et al.\ (2001); Cyclical STID encodings: Shao et al.\ (2022)}
+  \begin{columns}[T,totalwidth=\textwidth]
+    \begin{column}{0.25\textwidth}
+      \vspace{0pt}
+      \begin{tikzpicture}
+        \node[draw=BoxBlue, fill=white, line width=0.95pt, text width=0.84\linewidth,
+              inner sep=6pt, align=left, font=\sffamily\footnotesize] {
+          \textbf{Rush hours:} Weekday AM/PM peaks show lower Speed and higher Occupancy.\par\vspace{0.12cm}
+          This motivates cyclical \texttt{tod/dow} \texttt{STID} features [Shao et al., 2022].
+        };
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.73\textwidth}
+      \vspace{0pt}
+      \centering
+      \includegraphics[width=\linewidth, height=0.66\textheight, keepaspectratio]{../../outputs/figures/nb03_eda_and_cycles.png}
+      \slidecite{Chen et al.\ (2001); Shao et al.\ (2022)}
+    \end{column}
+  \end{columns}
 \end{frame}
 
 % ==============================================================================
@@ -261,31 +289,51 @@
       \textbf{PeMS08:} $v_{\mathrm{hd}} = 40.26$ mph,\; $o_{\mathrm{sat}} = 0.1425$ \quad|\quad \textbf{PeMS04:} $v_{\mathrm{hd}} = 40.32$ mph,\; $o_{\mathrm{sat}} = 0.0975$ [Kidando et al., 2019]
     }
   \end{center}
-  \slidecite{FHWA (2017); Capacity Drop: Brilon \& Zurlinden (2003); Cross-city thresholds: Kidando et al.\ (2019)}
+  \slidecite{FHWA (2017); Brilon \& Zurlinden (2003); Kidando et al.\ (2019)}
 \end{frame}
 
 % ==============================================================================
 % SLIDE 6: RQ1 CONDITION APPLIED & PERSISTENCE RULE
 % ==============================================================================
 \begin{frame}{RQ1: Self-Calibrated Sustained High-Density Formula}
-  \redlabel{95\% Persistence Rule ($D_{\min}$), Sensitivity \& N22 Physical Verification}
-  \begin{center}
-    \begin{minipage}[c]{0.495\textwidth}
-      \centering
-      \includegraphics[width=\linewidth, height=0.41\textheight, keepaspectratio]{../figures/fig02_persistence_sensitivity.png}
-    \end{minipage}\hfill
-    \begin{minipage}[c]{0.495\textwidth}
-      \centering
-      \includegraphics[width=\linewidth, height=0.41\textheight, keepaspectratio]{../../outputs/figures/nb03_n22_formula_check.png}
-    \end{minipage}
-  \end{center}
+  \redlabel{Training-Only Calibration of the 95\% Persistence Rule ($D_{\min}$)}
+  \centering
+  \includegraphics[width=0.98\textwidth, height=0.44\textheight, keepaspectratio]{../figures/fig02_persistence_sensitivity.png}
+  \par\vspace*{0.22cm}
+  \calloutbox{
+    $D_{\min} = \max\Big\{d \in \mathbb{N}^+ : \dfrac{\sum_{L(e)\ge d} L(e)}{\sum_{e \in \mathcal{E}_{\mathrm{tr}}} L(e)} \ge 0.95\Big\}$\\[0.20cm]
+    {\scriptsize\textbf{Results:} PeMS08 $D_{\min}=2$ (10 min; 96.09\% retained); PeMS04 $D_{\min}=3$ (15 min; 95.87\% retained).}\\[0.04cm]
+    {\scriptsize\textbf{Sensitivity:} At 5--30 min, retained mass falls to 83\% / 89\%; Jaccard overlap stays 80\%--99\%.}
+  }
   \vspace*{0.02cm}
-  \begin{center}
-    \calloutbox{
-      $D_{\min} = \max\Big\{d \in \mathbb{N}^+ : \dfrac{\sum_{L(e)\ge d} L(e)}{\sum_{e \in \mathcal{E}_{\mathrm{tr}}} L(e)} \ge 0.95\Big\}$ $\;\to\;$ $D_{\min}=2$ (\textbf{10m}, 96.09\% mass) on PeMS08; $D_{\min}=3$ (\textbf{15m}, 95.87\% mass) on PeMS04. Single-channel dips (orange) are excluded; Jaccard overlap stays \textbf{80\%--99\%}.
-    }
-  \end{center}
-  \slidecite{Classical persistence \& incident algorithms: Payne \& Tignor (1978); Persaud \& Hall (1989)}
+  \slidecite{Payne \& Tignor (1978); Persaud \& Hall (1989)}
+\end{frame}
+
+% ==============================================================================
+% INSERTED AFTER PRESENTATION SLIDE 8: RQ1 CONDITION APPLIED & SPATIOTEMPORAL VALIDATION
+% ==============================================================================
+\begin{frame}{RQ1: Applying the Self-Calibrated Condition}
+  \redlabel{Top-1 N22 Physical Verification \& Spatiotemporal Evolution}
+  \vspace*{0.02cm}
+  \begin{columns}[T,totalwidth=\textwidth]
+    \begin{column}{0.38\textwidth}
+      \vspace{0pt}
+      \begin{tikzpicture}
+        \node[draw=BoxBlue, fill=white, line width=0.95pt, text width=0.92\linewidth, inner sep=5pt, align=left, font=\sffamily\footnotesize] {
+          {\bfseries\color{NavyDark}\small Applying the calibrated rule}\par\vspace{0.12cm}
+          \textbf{N22:} High-density periods satisfy speed $<40.26$ mph and occupancy $\ge 0.1425$; single-channel dips are excluded.\par\vspace{0.10cm}
+          \textbf{Spread:} 1 high-density node pre-onset, 7 at onset (+45m), and 14 at peak (+90m). Cross-city Jaccard overlap: \textbf{80\%--99\%}.
+        };
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.60\textwidth}
+      \vspace{0pt}
+      \centering
+      \includegraphics[width=\linewidth, height=0.38\textheight, keepaspectratio]{../../outputs/figures/nb03_n22_formula_check.png}\par
+      \vspace{0.04cm}
+      \includegraphics[width=\linewidth, height=0.38\textheight, keepaspectratio]{../../outputs/figures/nb03_graph_spatiotemporal_evolution.png}
+    \end{column}
+  \end{columns}
 \end{frame}
 
 
@@ -302,12 +350,9 @@
           {\bfseries\color{NavyDark}\small 1. Forecast-then-Threshold Formulation}\par\vspace{0.14cm}
           Instead of black-box binary classification, models forecast physical trajectories $(\hat{v}, \hat{o})$ over $s \in \{1,\dots,12\}$ steps using inductive 2-way graph diffusion $(\mathbf{P}_f, \mathbf{P}_b)$ [Li et al., 2018] and cyclical \texttt{STID} [Shao et al., 2022].\par\vspace{0.14cm}
           Self-calibrated $(v_{\mathrm{hd}}, o_{\mathrm{sat}})$ are learned \emph{only} on Train (60\%) and applied directly at Test/Val and Zero-Shot PeMS04 without post-hoc shifting:
-          \[
-            \begin{aligned}
-              A_i^{(W)}(t) &= \mathbb{I}\!\big[\exists\, s \le W :\\[-2pt]
-              &\quad \hat{v}_i(t{+}s){<}v_{\mathrm{hd}} \land \hat{o}_i(t{+}s){\ge}o_{\mathrm{sat}}\big]
-            \end{aligned}
-          \]
+          \par\vspace{0.08cm}
+          \centering
+          \resizebox{0.99\linewidth}{!}{$A_i^{(W)}(t)=\mathbf{1}\{\exists s\le W:\hat{v}_{i,t+s}<v_{\mathrm{hd}},\ \hat{o}_{i,t+s}\ge o_{\mathrm{sat}}\}$}
         };
       \end{tikzpicture}
     \end{column}
@@ -511,14 +556,14 @@
       \end{tikzpicture}%
     }
   \end{center}
-  \slidecite{Bidirectional diffusion: Li et al.\ (2018); STID: Shao et al.\ (2022); Pinball loss: Koenker \& Bassett (1978)}
+  \slidecite{Li et al.\ (2018); Shao et al.\ (2022); Koenker \& Bassett (1978)}
 \end{frame}
 
 % ==============================================================================
 % SLIDE 9: RQ2 PEMS08 6-MODEL BENCHMARK TABLE
 % ==============================================================================
 \begin{frame}{RQ2: Asymmetric Pinball Graph Forecasting}
-  \redlabel{6-Model Quantitative Benchmark (Bold: Best Pinball / Lowest MAE)}
+  \redlabel{Best per Metric/Horizon Across Models}
   \vspace*{0.04cm}
   \begin{center}
     \setlength{\tabcolsep}{3.5pt}
@@ -528,15 +573,15 @@
         \toprule
         \textbf{Model (15 / 30 / 60m)} & \textbf{All Acc\%} & \textbf{All F1} & \textbf{Episode DR\%} & \textbf{FAR\%} & \textbf{Lead (min)} & \textbf{MAE Spd (mph)} & \textbf{MAE Occ (\% pts)} \\
         \midrule
-        Persistence & 99.41 / 99.07 / 98.47 & 0.871 / 0.813 / 0.726 & 0.00 / 0.00 / 0.00 & 0.00 / 0.00 / 0.00 & 0.00 / 0.00 / 0.00 & -- & -- \\
-        BiDiff-GRU (L1) & 99.37 / 99.05 / 98.47 & 0.862 / 0.809 / 0.726 & 15.28 / 19.16 / 19.93 & 0.05 / 0.05 / 0.04 & 10.41 / 16.17 / 23.71 & \textbf{0.96 / 1.15 / 1.39} & \textbf{0.582 / 0.640 / 0.721} \\
-        GBDT-2Way (L1) & 99.37 / 99.06 / 98.48 & 0.865 / 0.813 / 0.731 & 19.63 / 24.24 / 25.91 & 0.07 / 0.06 / 0.05 & 9.43 / 14.67 / 20.32 & 0.98 / 1.18 / 1.43 & 0.602 / 0.665 / 0.760 \\
+        Persistence & \textbf{99.41} / \textbf{99.07} / 98.47 & \textbf{0.8709} / 0.8126 / 0.7257 & 0.00 / 0.00 / 0.00 & \textbf{0.00 / 0.00 / 0.00} & 0.00 / 0.00 / 0.00 & -- & -- \\
+        BiDiff-GRU (L1) & 99.37 / 99.05 / 98.47 & 0.8619 / 0.8086 / 0.7258 & 15.28 / 19.16 / 19.93 & 0.05 / 0.05 / 0.04 & 10.41 / 16.17 / 23.71 & \textbf{0.96 / 1.15 / 1.39} & \textbf{0.582 / 0.640 / 0.721} \\
+        GBDT-2Way (L1) & 99.37 / 99.06 / \textbf{98.48} & 0.8649 / \textbf{0.8132} / 0.7312 & 19.63 / 24.24 / 25.91 & 0.07 / 0.06 / 0.05 & 9.43 / 14.67 / 20.32 & 0.98 / 1.18 / 1.43 & 0.602 / 0.665 / 0.760 \\
         \midrule
-        GRU-Only (Pinball) & 98.89 / 98.57 / 97.97 & 0.805 / 0.775 / 0.729 & \textbf{87.08} / 90.13 / \textbf{92.36} & 0.83 / 0.99 / 1.25 & 11.06 / 18.06 / 33.02 & 1.72 / 2.04 / 2.46 & 1.073 / 1.176 / 1.342 \\
+        GRU-Only (Pinball) & 98.89 / 98.57 / 97.97 & 0.8049 / 0.7750 / 0.7286 & \textbf{87.08} / 90.13 / \textbf{92.36} & 0.83 / 0.99 / 1.25 & 11.06 / 18.06 / 33.02 & 1.72 / 2.04 / 2.46 & 1.073 / 1.176 / 1.342 \\
         \rowcolor{RowHi}
-        \textbf{BiDiff-GRU (Pinball)} & 98.95 / 98.61 / 98.08 & 0.813 / 0.782 / 0.746 & 86.21 / 88.39 / 90.53 & 0.78 / 0.98 / 1.22 & \textbf{11.43 / 20.74 / 38.16} & 1.74 / 2.05 / 2.45 & 1.028 / 1.118 / 1.254 \\
+        BiDiff-GRU (Pinball) & 98.95 / 98.61 / 98.08 & 0.8127 / 0.7824 / 0.7459 & 86.21 / 88.39 / 90.53 & 0.78 / 0.98 / 1.22 & \textbf{11.43 / 20.74 / 38.16} & 1.74 / 2.05 / 2.45 & 1.028 / 1.118 / 1.254 \\
         \rowcolor{RowHi}
-        \textbf{GBDT-2Way (Pinball)} & \textbf{99.00 / 98.72 / 98.21} & \textbf{0.820 / 0.792 / 0.746} & \textbf{87.08 / 90.42 / 92.36} & \textbf{0.71 / 0.80 / 0.90} & 10.66 / 17.05 / 28.39 & 1.69 / 2.00 / 2.40 & 1.061 / 1.149 / 1.294 \\
+        GBDT-2Way (Pinball) & 99.00 / 98.72 / 98.21 & 0.8195 / 0.7916 / \textbf{0.7464} & \textbf{87.08 / 90.42 / 92.36} & 0.71 / 0.80 / 0.90 & 10.66 / 17.05 / 28.39 & 1.69 / 2.00 / 2.40 & 1.061 / 1.149 / 1.294 \\
         \bottomrule
       \end{tabular}%
     }
@@ -544,10 +589,10 @@
   \vspace*{0.10cm}
   \begin{center}
     \calloutbox{
-      \texttt{Episode DR\%}: clean onsets warned in $[t_0{-}W, t_0{-}1]$;\; \texttt{FAR\%}: $\mathbb{P}(A{=}1 \mid H{=}0 \land Y_W{=}0)$. Asymmetric Pinball lifts \texttt{DR} by \textbf{+66 to +71 pp}; bidirectional diffusion adds \textbf{+2.68m / +5.14m} lead time (30/60m) over \texttt{GRU-Only}.
+      \texttt{Episode DR\%}: clean onsets warned in $[t_0{-}W, t_0{-}1]$;\; \texttt{FAR\%}: $\mathbb{P}(A{=}1 \mid H{=}0 \land Y_W{=}0)$ (lower is better; Persistence has zero DR). Asymmetric Pinball lifts \texttt{DR} by \textbf{+66 to +71 pp}; bidirectional diffusion adds \textbf{+2.68m / +5.14m} lead time (30/60m) over \texttt{GRU-Only}.
     }
   \end{center}
-  \slidecite{Bidirectional diffusion: Li et al.\ (2018); Pinball loss: Koenker \& Bassett (1978)}
+  \slidecite{Li et al.\ (2018); Koenker \& Bassett (1978)}
 \end{frame}
 
 % ==============================================================================
@@ -556,7 +601,7 @@
 \begin{frame}{RQ2: Asymmetric Pinball Graph Forecasting}
   \redlabel{Physical Forecast Accuracy (Speed/Occ MAE) \& All F1 (PeMS08)}
   \begin{center}
-    \includegraphics[width=0.86\textwidth, height=0.49\textheight, keepaspectratio]{../../outputs/figures/nb04_forecast_accuracy.png}
+    \includegraphics[width=0.98\textwidth, height=0.54\textheight, keepaspectratio]{../../outputs/figures/nb04_forecast_accuracy.png}
   \end{center}
   \vspace*{0.02cm}
   \begin{center}
@@ -568,7 +613,7 @@
 \begin{frame}{RQ2: Asymmetric Pinball Graph Forecasting}
   \redlabel{Multi-Horizon Trends \& 30-min Pareto Frontier (PeMS08)}
   \begin{center}
-    \includegraphics[width=0.82\textwidth, height=0.48\textheight, keepaspectratio]{../../outputs/figures/nb04_benchmark_tradeoff.png}
+    \includegraphics[width=\textwidth, keepaspectratio]{../figures/fig07_slide15_benchmark_dashboard.png}
   \end{center}
   \vspace*{0.02cm}
   \begin{center}
@@ -576,7 +621,7 @@
       Both Pinball graph models sit inside the high-recall zone ($\mathrm{DR} \ge 88\%$, $\mathrm{FAR} < 1\%$ at 30m): \texttt{GBDT-2Way} leads \texttt{DR} \& \texttt{FAR}, while \texttt{BiDiff-GRU} leads \texttt{Mean Lead-Time} (up to \textbf{38.2m}).
     }
   \end{center}
-  \slidecite{ITS DR/FAR operational trade-off: Payne \& Tignor (1978); Ma et al.\ (2015)}
+  \slidecite{Payne \& Tignor (1978); Ma et al.\ (2015)}
 \end{frame}
 
 % ==============================================================================
@@ -584,16 +629,23 @@
 % ==============================================================================
 \begin{frame}{RQ2: Asymmetric Pinball Graph Forecasting}
   \redlabel{60-min Alert Timeline \& Forecast Snapshot (PeMS08 N100)}
-  \begin{center}
-    \includegraphics[width=0.82\textwidth, height=0.49\textheight, keepaspectratio]{../figures/fig05_quantile_vs_l1_trajectory.png}
-  \end{center}
-  \vspace*{0.02cm}
-  \begin{center}
-    \calloutbox{
-      At $t_{\mathrm{now}}=-60$m, only \texttt{BiDiff-GRU (Pinball)} projects both $v < 40.26$ mph and $o \ge 0.1425$ (\textbf{60m early}); \texttt{GBDT-2Way} \& \texttt{GRU-Only} fire at \textbf{-30m}, while $L_1$ models remain flat and miss onset.
-    }
-  \end{center}
-  \slidecite{Tail-risk quantile forecasting vs.\ median: Koenker \& Bassett (1978); Qian et al.\ (2023)}
+  \begin{columns}[T,totalwidth=\textwidth]
+    \begin{column}{0.27\textwidth}
+      \vspace{0pt}
+      \begin{tikzpicture}
+        \node[draw=BoxBlue, line width=0.9pt, fill=white, text width=0.89\linewidth,
+              inner sep=5.5pt, align=left, font=\sffamily\footnotesize] {
+          At $-60$m, only \texttt{BiDiff-GRU (Pinball)} crosses both thresholds ($v<40.26$ mph; $o\ge0.1425$), giving \textbf{60m warning}. \texttt{GBDT-2Way} and \texttt{GRU-Only} warn \textbf{30m early}; $L_1$ models miss onset.
+        };
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.71\textwidth}
+      \vspace{0pt}
+      \centering
+      \includegraphics[width=\linewidth, height=0.76\textheight, keepaspectratio]{../figures/fig05_quantile_vs_l1_trajectory.png}
+    \end{column}
+  \end{columns}
+  \slidecite{Koenker \& Bassett (1978); Qian et al.\ (2023)}
 \end{frame}
 
 % ==============================================================================
@@ -602,7 +654,7 @@
 \begin{frame}{Cross-Map Validation (PeMS04, $N=307$)}
   \redlabel{0-Epoch Zero-Shot Transfer vs.\ Local Training (30-min Horizon)}
   \begin{center}
-    \includegraphics[width=0.80\textwidth, height=0.49\textheight, keepaspectratio]{../../outputs/figures/nb05_zeroshot_vs_local.png}
+    \includegraphics[width=\textwidth, keepaspectratio]{../figures/fig08_slide17_transfer_dashboard.png}
   \end{center}
   \vspace*{0.02cm}
   \begin{center}
@@ -610,7 +662,7 @@
       \textbf{Zero-Shot:} \texttt{GBDT-2Way (Pinball)} reaches \textbf{90.1\% DR} (retaining \textbf{98.3\%} of Local DR, FAR 1.31\%) while $L_1$ drops to 12.6--16.2\%. \textbf{Local:} \texttt{BiDiff-GRU (Pinball)} sweeps DR (\textbf{93.1\%}) \& Lead (\textbf{20.5m}).
     }
   \end{center}
-  \slidecite{Cross-corridor threshold adaptation: Kidando et al.\ (2019); Inductive diffusion: Li et al.\ (2018)}
+  \slidecite{Kidando et al.\ (2019); Li et al.\ (2018)}
 \end{frame}
 
 % ==============================================================================
@@ -618,16 +670,23 @@
 % ==============================================================================
 \begin{frame}{Cross-Map Validation (PeMS04, $N=307$)}
   \redlabel{60-min Zero-Shot vs.\ Local Onset Transfer (PeMS04 N79)}
-  \begin{center}
-    \includegraphics[width=0.82\textwidth, height=0.49\textheight, keepaspectratio]{../figures/fig06_zeroshot_forecast_onset.png}
-  \end{center}
-  \vspace*{0.02cm}
-  \begin{center}
-    \calloutbox{
-      With \textbf{0 epochs} on PeMS04, Pinball models fire \textbf{25--30m early} alongside Local models (\textbf{35--50m early}) while tracking physical speed and occupancy curves; $L_1$ Zero-Shot misses onset.
-    }
-  \end{center}
-  \slidecite{Zero-shot physical trajectory transfer: Kidando et al.\ (2019); Koenker \& Bassett (1978)}
+  \begin{columns}[T,totalwidth=\textwidth]
+    \begin{column}{0.27\textwidth}
+      \vspace{0pt}
+      \begin{tikzpicture}
+        \node[draw=BoxBlue, line width=0.9pt, fill=white, text width=0.89\linewidth,
+              inner sep=5.5pt, align=left, font=\sffamily\footnotesize] {
+          With \textbf{0 training epochs} on PeMS04, Pinball models warn \textbf{25--30m early}, versus \textbf{35--50m} for local models, while tracking speed and occupancy. $L_1$ zero-shot models miss onset.
+        };
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.71\textwidth}
+      \vspace{0pt}
+      \centering
+      \includegraphics[width=\linewidth, height=0.76\textheight, keepaspectratio]{../figures/fig06_zeroshot_forecast_onset.png}
+    \end{column}
+  \end{columns}
+  \slidecite{Kidando et al.\ (2019); Koenker \& Bassett (1978)}
 \end{frame}
 
 % ==============================================================================
@@ -674,7 +733,8 @@
           \textbf{[Lorenz \& Elefteriadou, 2001; Brilon \& Zurlinden, 2003]} Capacity drop \& breakdown probability, \emph{TRR / ISHCQS}.\par\vspace{0.07cm}
           \textbf{[Payne \& Tignor, 1978; Persaud \& Hall, 1989]} California \& McMaster incident-detection algorithms, \emph{TRR / TRA}.\par\vspace{0.07cm}
           \textbf{[Kidando et al., 2019]} Stochasticity in freeway breakdown using Bayesian models, \emph{TRC}.\par\vspace{0.07cm}
-          \textbf{[FHWA, 2017]} National performance management measures, \emph{23 CFR Part 490}.
+          \textbf{[FHWA, 2017]} National performance management measures, \emph{23 CFR Part 490}.\par\vspace{0.07cm}
+          \textbf{[Huang, 2025]} ``California Traffic Network Datasets: PEMS03, PEMS04, PEMS07 and PEMS08 for Traffic Flow Forcasting,'' \emph{IEEE DataPort}, Jul. 14, 2025, doi: 10.21227/a06p-2r49.
         };
       \end{tikzpicture}
     \end{column}
