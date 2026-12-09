@@ -371,7 +371,7 @@
               &\qquad \Delta_c = y_c - \hat{y}_c
             \end{aligned}
           \]}
-          over $c \in \{\mathrm{Flow}, \mathrm{Occ}, \mathrm{Spd}\}$ with $(q_{\mathrm{Flow}}, q_{\mathrm{Occ}}, q_{\mathrm{Spd}}) = (\mathbf{0.50, 0.90, 0.10})$---a 10\% one-sided tail risk bound ($P_{10}$ speed, $P_{90}$ occupancy).
+          Here, $c$ indexes Flow, Occ, and Spd, and $(q_{\mathrm{Flow}}, q_{\mathrm{Occ}}, q_{\mathrm{Spd}}) = (\mathbf{0.50, 0.90, 0.10})$; thus the targets are $P_{90}$ occupancy and $P_{10}$ speed.
         };
       \end{tikzpicture}
     \end{column}
@@ -639,7 +639,7 @@
       \begin{tikzpicture}
         \node[draw=BoxBlue, line width=0.9pt, fill=white, text width=0.89\linewidth,
               inner sep=5.5pt, align=left, font=\sffamily\footnotesize] {
-          At $-60$m, only \texttt{BiDiff-GRU (Pinball)} crosses both thresholds ($v<40.26$ mph; $o\ge0.1425$), giving \textbf{60m warning}. \texttt{GBDT-2Way} and \texttt{GRU-Only} warn \textbf{30m early}; $L_1$ models miss onset.
+          At $-60$m, \texttt{BiDiff-GRU (Pinball)} alone crosses both limits ($v<40.26$ mph, $o\ge0.1425$), producing a \textbf{60m alert}. \texttt{GBDT-2Way} and \texttt{GRU-Only} alert \textbf{30m} early; $L_1$ models trigger at $t=0$.
         };
       \end{tikzpicture}
     \end{column}
@@ -705,7 +705,7 @@
         \node[draw=BoxBlue, line width=0.9pt, fill=white, text width=0.89\linewidth, inner sep=9pt, align=left, font=\sffamily\footnotesize] {
           {\bfseries\color{NavyDark}\small Key Results \& Contributions}\par\vspace{0.18cm}
           \textbf{RQ1 (Self-Calibrated Formula):} Adapts automatically across PeMS08 ($D_{\min}=10$m) and PeMS04 ($D_{\min}=15$m) with 80\%--99\% sensitivity overlap.\par\vspace{0.18cm}
-          \textbf{RQ2 (Pinball + 2-Way Graph):} Lifts \texttt{Episode DR} to \textbf{83\%--95\%} across both \texttt{BiDiff-GRU} (longest lead time up to \textbf{41.2m}) and \texttt{GBDT-2Way} (best 2-city F1/FAR \& \textbf{0-epoch} transfer).
+          \textbf{RQ2 (Pinball + 2-Way Graph):} In these tests, \texttt{Episode DR} reaches \textbf{83\%--95\%} across both \texttt{BiDiff-GRU} (longest lead time up to \textbf{41.2m}) and \texttt{GBDT-2Way} (best 2-city F1/FAR \& \textbf{0-epoch} transfer).
         };
       \end{tikzpicture}
     \end{column}
@@ -738,7 +738,7 @@
           \textbf{[Payne \& Tignor, 1978; Persaud \& Hall, 1989]} California \& McMaster incident-detection algorithms, \emph{TRR / TRA}.\par\vspace{0.07cm}
           \textbf{[Kidando et al., 2019]} Stochasticity in freeway breakdown using Bayesian models, \emph{TRC}.\par\vspace{0.07cm}
           \textbf{[FHWA, 2017]} National performance management measures, \emph{23 CFR Part 490}.\par\vspace{0.07cm}
-          \textbf{[Huang, 2025]} ``California Traffic Network Datasets: PEMS03, PEMS04, PEMS07 and PEMS08 for Traffic Flow Forcasting,'' \emph{IEEE DataPort}, Jul. 14, 2025, doi: 10.21227/a06p-2r49.
+          \textbf{[Huang, 2025]} California traffic-network datasets (PeMS03/04/07/08), \emph{IEEE DataPort}, Jul. 14, 2025; DOI: 10.21227/a06p-2r49.
         };
       \end{tikzpicture}
     \end{column}
