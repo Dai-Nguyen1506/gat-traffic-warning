@@ -87,6 +87,8 @@
   archarrow/.style={-{Latex[length=2.2mm,width=1.6mm]}, line width=1.0pt, draw=InkDark!75}
 }
 
+\hypersetup{colorlinks=true, urlcolor=BoxBlue}
+
 \begin{document}
 
 % ==============================================================================
@@ -552,6 +554,18 @@
 % SLIDE 10: RQ2 HORIZON TRENDS & PARETO FRONTIER (PEMS08)
 % ==============================================================================
 \begin{frame}{RQ2: Asymmetric Pinball Graph Forecasting}
+  \redlabel{Physical Forecast Accuracy (Speed/Occ MAE) \& All F1 (PeMS08)}
+  \begin{center}
+    \includegraphics[width=0.86\textwidth, height=0.49\textheight, keepaspectratio]{../../outputs/figures/nb04_forecast_accuracy.png}
+  \end{center}
+  \vspace*{0.02cm}
+  \begin{center}
+    \calloutbox{\texttt{BiDiff-GRU (Pinball)} \& \texttt{GBDT-2Way (Pinball)} preserve low physical errors ($\approx 2.0$ mph at 30m) and lead Pinball \texttt{All F1}.}
+  \end{center}
+  \slidecite{Kumar \& Raubal (2021); Koenker \& Bassett (1978)}
+\end{frame}
+
+\begin{frame}{RQ2: Asymmetric Pinball Graph Forecasting}
   \redlabel{Multi-Horizon Trends \& 30-min Pareto Frontier (PeMS08)}
   \begin{center}
     \includegraphics[width=0.82\textwidth, height=0.48\textheight, keepaspectratio]{../../outputs/figures/nb04_benchmark_tradeoff.png}
@@ -563,21 +577,6 @@
     }
   \end{center}
   \slidecite{ITS DR/FAR operational trade-off: Payne \& Tignor (1978); Ma et al.\ (2015)}
-\end{frame}
-
-% ==============================================================================
-% RQ2: PHYSICAL FORECAST ACCURACY & ALL F1 (PEMS08)
-% ==============================================================================
-\begin{frame}{RQ2: Asymmetric Pinball Graph Forecasting}
-  \redlabel{Physical Forecast Accuracy (Speed/Occ MAE) \& All F1 (PeMS08)}
-  \begin{center}
-    \includegraphics[width=0.86\textwidth, height=0.49\textheight, keepaspectratio]{../../outputs/figures/nb04_forecast_accuracy.png}
-  \end{center}
-  \vspace*{0.02cm}
-  \begin{center}
-    \calloutbox{\texttt{BiDiff-GRU (Pinball)} \& \texttt{GBDT-2Way (Pinball)} preserve low physical errors ($\approx 2.0$ mph at 30m) and lead Pinball \texttt{All F1}.}
-  \end{center}
-  \slidecite{Kumar \& Raubal (2021); Koenker \& Bassett (1978)}
 \end{frame}
 
 % ==============================================================================
@@ -703,7 +702,7 @@
   \begin{center}
     {\rmfamily\bfseries\color{NavyDark}\fontsize{34}{38}\selectfont Thank you\par}
     \vspace*{0.50cm}
-    {\sffamily\color{MutedText}\small Code \& Reproducible Notebooks: \texttt{github.com/Dai-Nguyen1506/gat-traffic-warning}}
+    {\sffamily\color{MutedText}\small Code \& Reproducible Notebooks: \href{https://github.com/Dai-Nguyen1506/gat-traffic-warning}{\texttt{github.com/Dai-Nguyen1506/gat-traffic-warning}}}
   \end{center}
 \end{frame}
 
